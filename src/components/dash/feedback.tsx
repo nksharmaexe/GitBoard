@@ -108,8 +108,11 @@ function SuggestionDiff({ before, after, start, lang }: { before: string[]; afte
         {same && <span className="font-normal text-muted-foreground">· only whitespace differs</span>}
       </div>
       <div className="code overflow-x-auto py-1 font-mono text-[11px] leading-5 sm:text-xs">
-        {bh.map((h, i) => <CodeLine key={"b" + i} html={h} sign="-" n={start != null ? start + i : null} className="bg-[color:var(--status-critical)]/10" />)}
-        {ah.map((h, i) => <CodeLine key={"a" + i} html={h} sign="+" className="bg-[color:var(--status-good)]/12" />)}
+        {/* w-max + min-w-full: every row is as wide as the longest line, so row colours reach the end when scrolled */}
+        <div className="w-max min-w-full">
+          {bh.map((h, i) => <CodeLine key={"b" + i} html={h} sign="-" n={start != null ? start + i : null} className="bg-[color:var(--status-critical)]/10" />)}
+          {ah.map((h, i) => <CodeLine key={"a" + i} html={h} sign="+" className="bg-[color:var(--status-good)]/12" />)}
+        </div>
       </div>
     </div>
   )
@@ -122,14 +125,16 @@ function CodeContext({ context, target, end, lang }: { context: string[]; target
   const first = end != null ? end - t.length + 1 : null
   return (
     <div className="code my-2 max-h-96 overflow-auto rounded-md border bg-muted/30 py-1 font-mono text-[11px] leading-5 sm:text-xs">
-      {html.map((h, i) => {
-        const isTarget = i >= c.length
-        const n = first != null ? first - c.length + i : null
-        return (
-          <CodeLine key={i} html={h} n={n}
-            className={isTarget ? "bg-[color:var(--series-1)]/8 shadow-[inset_2px_0_0_var(--series-1)]" : "opacity-55"} />
-        )
-      })}
+      <div className="w-max min-w-full">
+        {html.map((h, i) => {
+          const isTarget = i >= c.length
+          const n = first != null ? first - c.length + i : null
+          return (
+            <CodeLine key={i} html={h} n={n}
+              className={isTarget ? "bg-[color:var(--series-1)]/8 shadow-[inset_2px_0_0_var(--series-1)]" : "opacity-55"} />
+          )
+        })}
+      </div>
     </div>
   )
 }

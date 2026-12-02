@@ -15,13 +15,14 @@ import { SectionError } from "./items"
 function HunkView({ hunks, lang }: { hunks: DiffHunk[]; lang: string | null }) {
   return (
     <div className="code max-h-[28rem] overflow-auto py-1 font-mono text-[11px] leading-5 sm:text-xs">
+      <div className="w-max min-w-full">
       {hunks.map((h, hi) => {
         const html = highlightLines(h.lines.map((l) => l.slice(1)), lang)
         let oldLn = h.oldStart
         return (
           <div key={hi}>
             {hi > 0 && <div className="my-1 border-t border-dashed" />}
-            {h.header && <div className="truncate px-3 py-0.5 text-muted-foreground/70">@@ {h.header}</div>}
+            {h.header && <div className="sticky left-0 w-fit px-3 py-0.5 whitespace-pre text-muted-foreground/70">@@ {h.header}</div>}
             {h.lines.map((l, i) => {
               const sign = l[0] === "+" || l[0] === "-" ? l[0] : " "
               const n = sign === "+" ? null : oldLn++
@@ -33,6 +34,7 @@ function HunkView({ hunks, lang }: { hunks: DiffHunk[]; lang: string | null }) {
           </div>
         )
       })}
+      </div>
     </div>
   )
 }
