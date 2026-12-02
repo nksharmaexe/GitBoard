@@ -54,6 +54,18 @@ npm run preview  # serve the build at http://localhost:4173
 
 Open the built app over `http(s)://`. Opening `dist/index.html` straight from disk works, but it can't be installed, and pages opened from disk can share browser storage with each other.
 
+## Deploy to Vercel
+
+`vercel.json` already sets the build (`npm run build` → `dist/`) and security headers:
+
+- **Content-Security-Policy:** the page may only send requests to itself and `api.github.com`, so even an injected script couldn't send your token anywhere else.
+- **No referrer**, no framing, no camera/mic/location.
+- **No caching for `index.html` and `sw.js`**, so updates show up right away.
+
+Push the repo to GitHub, then on vercel.com: **Add New → Project → Import** the repo → **Deploy**. Every push to `main` redeploys. Or from the terminal: `npx vercel` (preview) and `npx vercel --prod`.
+
+Leave Vercel Web Analytics and Speed Insights **off**: the privacy page promises no analytics.
+
 ## Install it as an app
 
 Open a served build (`npm run preview`, or your hosted copy), then:
@@ -86,6 +98,7 @@ If you change what the app stores or which servers it contacts, update `src/comp
 
 ```
 index.html                 page shell, theme bootstrap, app/manifest links
+vercel.json                Vercel build settings + security headers
 public/
   manifest.webmanifest     app name, colours, icons, shortcuts (installable app)
   sw.js                    service worker: offline cache of the app's own files only
