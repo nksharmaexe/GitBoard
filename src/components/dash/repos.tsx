@@ -7,12 +7,12 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { ago, compact, type Repo } from "@/lib/github"
 
 type SortKey = "name" | "language" | "stargazers_count" | "forks_count" | "open_issues_count" | "pushed_at"
-const COLS: { key: SortKey; label: string; numeric?: boolean }[] = [
+const COLS: { key: SortKey; label: string; numeric?: boolean; hide?: string }[] = [
   { key: "name", label: "Repository" },
-  { key: "language", label: "Language" },
+  { key: "language", label: "Language", hide: "hidden sm:table-cell" },
   { key: "stargazers_count", label: "Stars", numeric: true },
-  { key: "forks_count", label: "Forks", numeric: true },
-  { key: "open_issues_count", label: "Open", numeric: true },
+  { key: "forks_count", label: "Forks", numeric: true, hide: "hidden md:table-cell" },
+  { key: "open_issues_count", label: "Open", numeric: true, hide: "hidden md:table-cell" },
   { key: "pushed_at", label: "Last push", numeric: true },
 ]
 
@@ -56,9 +56,9 @@ export function ReposTable({ repos, me }: { repos: Repo[]; me: string }) {
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
-        <div className="relative min-w-56 flex-1">
+        <div className="relative w-full min-w-0 sm:w-auto sm:min-w-56 sm:flex-1">
           <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
-          <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name, description, language, topic…" className="pl-8" />
+          <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search repositories…" className="pl-8" />
         </div>
         <Select value={filter} onValueChange={setFilter}>
           <SelectTrigger className="w-40"><SelectValue /></SelectTrigger>
@@ -78,7 +78,7 @@ export function ReposTable({ repos, me }: { repos: Repo[]; me: string }) {
           <TableHeader className="sticky top-0 z-10 bg-background">
             <TableRow>
               {COLS.map((c) => (
-                <TableHead key={c.key} className={c.numeric ? "text-right" : ""}>
+                <TableHead key={c.key} className={`${c.numeric ? "text-right" : ""} ${c.hide ?? ""}`}>
                   <button onClick={() => toggle(c.key)} className="inline-flex items-center gap-1 hover:text-foreground">
                     {c.label}
                     {sort.key === c.key && (sort.dir === 1 ? <ArrowUp className="size-3" /> : <ArrowDown className="size-3" />)}
@@ -90,7 +90,7 @@ export function ReposTable({ repos, me }: { repos: Repo[]; me: string }) {
           <TableBody>
             {rows.map((r) => (
               <TableRow key={r.id}>
-                <TableCell className="max-w-[420px] whitespace-normal">
+                <TableCell className="max-w-[420px] min-w-40 whitespace-normal">
                   <div className="flex flex-wrap items-center gap-1.5">
                     <a href={r.html_url} target="_blank" rel="noopener" className="font-medium hover:underline">
                       {r.owner.login === me ? r.name : r.full_name}
@@ -101,7 +101,7 @@ export function ReposTable({ repos, me }: { repos: Repo[]; me: string }) {
                   </div>
                   {r.description && <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">{r.description}</p>}
                 </TableCell>
-                <TableCell>
+                <TableCell className="hidden sm:table-cell">
                   {r.language && (
                     <span className="inline-flex items-center gap-1.5 text-muted-foreground">
                       <span className="size-2.5 rounded-full" style={{ background: langColor[r.language] ?? "var(--series-other)" }} />
@@ -112,8 +112,8 @@ export function ReposTable({ repos, me }: { repos: Repo[]; me: string }) {
                 <TableCell className="text-right tabular-nums">
                   {r.stargazers_count > 0 && <span className="inline-flex items-center gap-1"><Star className="size-3 text-muted-foreground" />{compact(r.stargazers_count)}</span>}
                 </TableCell>
-                <TableCell className="text-right tabular-nums">{r.forks_count || ""}</TableCell>
-                <TableCell className="text-right tabular-nums">{r.open_issues_count || ""}</TableCell>
+                <TableCell className="hidden text-right tabular-nums md:table-cell">{r.forks_count || ""}</TableCell>
+                <TableCell className="hidden text-right tabular-nums md:table-cell">{r.open_issues_count || ""}</TableCell>
                 <TableCell className="text-right text-muted-foreground tabular-nums" title={r.pushed_at ?? ""}>{ago(r.pushed_at)}</TableCell>
               </TableRow>
             ))}

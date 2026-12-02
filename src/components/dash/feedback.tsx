@@ -89,7 +89,7 @@ function hunkSlice(t: ReviewThread, hunk: string): { context: string[]; target: 
 function CodeLine({ html, n, sign, className }: { html: string; n?: number | null; sign?: string; className?: string }) {
   return (
     <div className={cn("flex", className)}>
-      <span className="w-12 shrink-0 pr-3 text-right text-muted-foreground/60 select-none">{n ?? ""}</span>
+      <span className="w-9 shrink-0 pr-2 text-right text-muted-foreground/60 select-none sm:w-12 sm:pr-3">{n ?? ""}</span>
       {sign !== undefined && <span className="w-4 shrink-0 text-muted-foreground select-none">{sign}</span>}
       <span className="pr-4 whitespace-pre" dangerouslySetInnerHTML={{ __html: html || " " }} />
     </div>
@@ -107,7 +107,7 @@ function SuggestionDiff({ before, after, start, lang }: { before: string[]; afte
         Suggested change
         {same && <span className="font-normal text-muted-foreground">· only whitespace differs</span>}
       </div>
-      <div className="code overflow-x-auto py-1 font-mono text-xs leading-5">
+      <div className="code overflow-x-auto py-1 font-mono text-[11px] leading-5 sm:text-xs">
         {bh.map((h, i) => <CodeLine key={"b" + i} html={h} sign="-" n={start != null ? start + i : null} className="bg-[color:var(--status-critical)]/10" />)}
         {ah.map((h, i) => <CodeLine key={"a" + i} html={h} sign="+" className="bg-[color:var(--status-good)]/12" />)}
       </div>
@@ -121,7 +121,7 @@ function CodeContext({ context, target, end, lang }: { context: string[]; target
   const html = highlightLines([...c, ...t], lang)
   const first = end != null ? end - t.length + 1 : null
   return (
-    <div className="code my-2 max-h-96 overflow-auto rounded-md border bg-muted/30 py-1 font-mono text-xs leading-5">
+    <div className="code my-2 max-h-96 overflow-auto rounded-md border bg-muted/30 py-1 font-mono text-[11px] leading-5 sm:text-xs">
       {html.map((h, i) => {
         const isTarget = i >= c.length
         const n = first != null ? first - c.length + i : null
@@ -183,7 +183,7 @@ function Thread({ t, kind }: { t: ReviewThread; kind: Kind }) {
   const lang = langFromPath(t.path)
   const showContext = !hasSuggestion(first.body)
   return (
-    <div className={cn("rounded-lg border bg-card p-3", kind === "blocking" && "border-l-4 border-l-[color:var(--status-critical)]")}>
+    <div className={cn("min-w-0 rounded-lg border bg-card p-2.5 sm:p-3", kind === "blocking" && "border-l-4 border-l-[color:var(--status-critical)]")}>
       <div className="mb-2 flex flex-wrap items-center gap-2 text-xs">
         <Person a={first.author} />
         <span className="text-sm font-medium">{first.author?.login ?? "ghost"}</span>
@@ -192,7 +192,7 @@ function Thread({ t, kind }: { t: ReviewThread; kind: Kind }) {
         {t.isResolved && <Badge variant="secondary" className="font-normal">Resolved</Badge>}
         <span className="text-muted-foreground">{start && end && start !== end ? `L${start}–${end}` : end ? `L${end}` : ""} · {ago(first.createdAt)}</span>
         <Button variant="ghost" size="xs" asChild className="ml-auto">
-          <a href={first.url} target="_blank" rel="noopener">Reply on GitHub <ExternalLink /></a>
+          <a href={first.url} target="_blank" rel="noopener" aria-label="Reply on GitHub"><span className="hidden sm:inline">Reply on GitHub</span><ExternalLink /></a>
         </Button>
       </div>
       {showContext && <CodeContext context={context} target={before} end={end} lang={lang} />}
@@ -319,7 +319,7 @@ function PrDetail({ pr, fb, filter, setFilter, vis, setVis, index, total, onPrev
   return (
     <Card className="min-w-0">
       <CardHeader className="border-b">
-        <div className="mb-1 flex items-center gap-1 text-xs text-muted-foreground">
+        <div className="col-start-1 mb-1 flex items-center gap-1 text-xs text-muted-foreground">
           <Button variant="ghost" size="xs" className="-ml-2 lg:hidden" onClick={onBack}><ChevronLeft />All PRs</Button>
           <span className="tabular-nums">PR {index + 1} of {total}</span>
           <span className="ml-auto inline-flex items-center gap-1">
@@ -327,10 +327,10 @@ function PrDetail({ pr, fb, filter, setFilter, vis, setVis, index, total, onPrev
             <Tooltip><TooltipTrigger asChild><Button variant="outline" size="icon-xs" onClick={onNext} disabled={index === total - 1} aria-label="Next PR"><ChevronRight /></Button></TooltipTrigger><TooltipContent>Next (J)</TooltipContent></Tooltip>
           </span>
         </div>
-        <CardTitle className="text-lg leading-snug">
+        <CardTitle className="col-start-1 text-lg leading-snug">
           <a href={pr.url} target="_blank" rel="noopener" className="hover:underline">{pr.title}</a>
         </CardTitle>
-        <CardDescription className="space-y-3">
+        <CardDescription className="col-start-1 space-y-3">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <GitPullRequest className="size-3.5" />
             <span>{pr.repository.nameWithOwner} #{pr.number}</span>
@@ -344,6 +344,10 @@ function PrDetail({ pr, fb, filter, setFilter, vis, setVis, index, total, onPrev
             {pr.mergeable === "CONFLICTING" && (
               <Badge variant="outline" className="gap-1 font-normal"><AlertOctagon className="size-3" style={{ color: "var(--status-critical)" }} />Conflicts</Badge>
             )}
+          </div>
+          <div className="flex gap-2 sm:hidden">
+            <Button variant="outline" size="sm" asChild className="flex-1"><a href={pr.url + "/files"} target="_blank" rel="noopener">Files <ExternalLink /></a></Button>
+            <Button size="sm" asChild className="flex-1"><a href={pr.url} target="_blank" rel="noopener">Open PR <ExternalLink /></a></Button>
           </div>
           {pr.reviewers.length > 0 && (
             <div className="flex flex-wrap gap-2">
@@ -360,13 +364,13 @@ function PrDetail({ pr, fb, filter, setFilter, vis, setVis, index, total, onPrev
             </div>
           )}
         </CardDescription>
-        <CardAction className="flex gap-1.5">
+        <CardAction className="hidden gap-1.5 sm:flex">
           <Button variant="outline" size="sm" asChild><a href={pr.url + "/files"} target="_blank" rel="noopener">Files <ExternalLink /></a></Button>
           <Button size="sm" asChild><a href={pr.url} target="_blank" rel="noopener">Open PR <ExternalLink /></a></Button>
         </CardAction>
       </CardHeader>
 
-      <div className="flex flex-wrap items-center gap-1 border-b px-4 py-2">
+      <div className="flex flex-wrap items-center gap-1 border-b px-2 py-2 sm:px-4">
         {(["all", ...ORDER] as const).filter((k) => k === "all" || counts[k] > 0 || filter === k).map((k) => (
           <Button key={k} size="sm" variant={filter === k ? "secondary" : "ghost"} onClick={() => setFilter(k)} className="gap-1.5">
             {k !== "all" && (() => { const I = KIND[k].icon; return <I style={{ color: KIND[k].color }} /> })()}
@@ -374,7 +378,7 @@ function PrDetail({ pr, fb, filter, setFilter, vis, setVis, index, total, onPrev
             <span className="text-muted-foreground tabular-nums">{counts[k]}</span>
           </Button>
         ))}
-        <div className="ml-auto flex items-center gap-4 text-sm">
+        <div className="flex w-full items-center gap-4 px-2 pt-1 text-sm sm:ml-auto sm:w-auto sm:p-0">
           <div className="flex items-center gap-2">
             <Checkbox id="fo" checked={vis.showOutdated} onCheckedChange={(v) => setVis({ ...vis, showOutdated: v === true })} />
             <Label htmlFor="fo" className="font-normal">Outdated</Label>
@@ -424,18 +428,21 @@ function PrDetail({ pr, fb, filter, setFilter, vis, setVis, index, total, onPrev
 interface Classified { t: ReviewThread; kind: Kind }
 
 /* ---------- tab ---------- */
-export function FeedbackTab({ prs, token, loadedAt, selectedId, onSelect }: {
-  prs: PullRequest[]; token: string; loadedAt: Date; selectedId: string | null; onSelect: (id: string | null) => void
+const keyOf = (p: PullRequest) => `${p.repository.nameWithOwner}/${p.number}`
+
+export function FeedbackTab({ prs, token, loadedAt, selectedKey, onSelect }: {
+  prs: PullRequest[]; token: string; loadedAt: Date; selectedKey: string | null
+  /** key = owner/repo/number, null = the list; replace = don't add a history entry */
+  onSelect: (key: string | null, replace?: boolean) => void
 }) {
   const [data, setData] = useState<Record<string, PrFeedback> | null>(null)
   const [error, setError] = useState<Error | null>(null)
   const [filter, setFilter] = useState<Kind | "all">("all")
   const [vis, setVis] = useState<Visible>({ showResolved: false, showOutdated: true })
-  const [mobileDetail, setMobileDetail] = useState(!!selectedId)
 
   const targets = useMemo(
-    () => prs.filter((p) => p.unresolvedThreads > 0 || p.reviewers.some((r) => r.state === "CHANGES_REQUESTED") || vis.showResolved || p.id === selectedId),
-    [prs, vis.showResolved, selectedId],
+    () => prs.filter((p) => p.unresolvedThreads > 0 || p.reviewers.some((r) => r.state === "CHANGES_REQUESTED") || vis.showResolved || keyOf(p) === selectedKey),
+    [prs, vis.showResolved, selectedKey],
   )
   const ids = targets.map((p) => p.id).join(",")
 
@@ -462,15 +469,20 @@ export function FeedbackTab({ prs, token, loadedAt, selectedId, onSelect }: {
   const total = useMemo(() => ranked.reduce((a, p) => a + (stats[p.id]?.counts.all ?? 0), 0), [ranked, stats])
   const blockingTotal = useMemo(() => ranked.reduce((a, p) => a + (stats[p.id]?.counts.blocking ?? 0), 0), [ranked, stats])
 
-  const current = ranked.find((p) => p.id === selectedId) ?? ranked[0]
+  const picked = ranked.find((p) => keyOf(p) === selectedKey)
+  const current = picked ?? ranked[0]
+  const mobileDetail = !!picked // on phones: list at #feedback, one PR at #feedback/owner/repo/n
+  useEffect(() => { setFilter("all") }, [current?.id])
   const idx = current ? ranked.indexOf(current) : -1
-  const go = (i: number) => { const p = ranked[i]; if (p) { onSelect(p.id); setFilter("all"); setMobileDetail(true); window.scrollTo({ top: 0, behavior: "smooth" }) } }
+  // clicking a PR adds a history step; prev/next and J/K just swap the PR in place
+  const go = (i: number, replace = false) => { const p = ranked[i]; if (p) { onSelect(keyOf(p), replace); window.scrollTo({ top: 0, behavior: "smooth" }) } }
+  const backToList = () => { if (history.state?.ghqv) history.back(); else onSelect(null, true) }
 
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.target instanceof HTMLInputElement) return
-      if (e.key === "j") go(idx + 1)
-      if (e.key === "k") go(idx - 1)
+      if (e.key === "j") go(idx + 1, true)
+      if (e.key === "k") go(idx - 1, true)
     }
     window.addEventListener("keydown", h)
     return () => window.removeEventListener("keydown", h)
@@ -480,7 +492,7 @@ export function FeedbackTab({ prs, token, loadedAt, selectedId, onSelect }: {
   if (data && !ranked.length) return <Card><CardContent><Empty>No unresolved review feedback on your open PRs 🎉</Empty></CardContent></Card>
 
   return (
-    <div className="grid items-start gap-6 lg:grid-cols-[340px_minmax(0,1fr)]">
+    <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[340px_minmax(0,1fr)]">
       <Card size="sm" className={cn("lg:sticky lg:top-20 lg:max-h-[calc(100svh-6rem)]", mobileDetail && "hidden lg:flex")}>
         <CardHeader>
           <CardTitle>Your PRs with feedback</CardTitle>
@@ -498,7 +510,7 @@ export function FeedbackTab({ prs, token, loadedAt, selectedId, onSelect }: {
         </CardContent>
       </Card>
 
-      <div className={cn(!mobileDetail && "hidden lg:block")}>
+      <div className={cn("min-w-0", !mobileDetail && "hidden lg:block")}>
         {!data || !current ? (
           <Card><CardContent className="space-y-4">
             <div className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" />Fetching review threads…</div>
@@ -506,7 +518,7 @@ export function FeedbackTab({ prs, token, loadedAt, selectedId, onSelect }: {
           </CardContent></Card>
         ) : data[current.id] ? (
           <PrDetail pr={current} fb={data[current.id]} filter={filter} setFilter={setFilter} vis={vis} setVis={setVis}
-            index={idx} total={ranked.length} onPrev={() => go(idx - 1)} onNext={() => go(idx + 1)} onBack={() => setMobileDetail(false)} />
+            index={idx} total={ranked.length} onPrev={() => go(idx - 1, true)} onNext={() => go(idx + 1, true)} onBack={backToList} />
         ) : (
           <Card><CardContent><Empty>Couldn’t load feedback for this PR</Empty></CardContent></Card>
         )}

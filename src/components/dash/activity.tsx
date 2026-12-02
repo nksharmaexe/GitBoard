@@ -33,7 +33,7 @@ export function NotificationList({ items, token, onRead, limit }: { items: Notif
               <Button
                 variant="ghost"
                 size="icon-sm"
-                className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+                className="md:opacity-0 md:group-hover:opacity-100 md:focus-visible:opacity-100"
                 disabled={busy === n.id}
                 onClick={async () => {
                   setBusy(n.id)

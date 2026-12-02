@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from "recharts"
 import { ChartContainer, ChartTooltip, ChartTooltipContent, type ChartConfig } from "@/components/ui/chart"
 import type { Contributions, Repo } from "@/lib/github"
@@ -6,6 +6,8 @@ import type { Contributions, Repo } from "@/lib/github"
 /* ---------- contribution heatmap ---------- */
 export function Heatmap({ data }: { data: Contributions }) {
   const [hover, setHover] = useState<{ x: number; y: number; text: string } | null>(null)
+  const scroller = useRef<HTMLDivElement>(null)
+  useEffect(() => { const el = scroller.current; if (el) el.scrollLeft = el.scrollWidth }, [data])
   const days = data.weeks.flat()
   const cuts = useMemo(() => {
     const nz = days.map((d) => d.contributionCount).filter(Boolean).sort((a, b) => a - b)
@@ -31,7 +33,7 @@ export function Heatmap({ data }: { data: Contributions }) {
 
   return (
     <div className="relative">
-      <div className="overflow-x-auto pb-1">
+      <div ref={scroller} className="overflow-x-auto pb-1">
         <svg width={W} height={H} role="img" aria-label={`${data.total} contributions in the last year`} className="block">
           {months.map((m) => (
             <text key={m.x} x={m.x} y={11} fontSize={10} className="fill-muted-foreground">{m.label}</text>

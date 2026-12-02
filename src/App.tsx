@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react"
 import {
-  Bell, BookMarked, CircleDot, Eye, GitPullRequest, LayoutDashboard, LogOut, Moon, RefreshCw, Sun, Timer, Flame, MessageSquareWarning, ExternalLink, Activity as ActivityIcon,
+  Bell, BookMarked, Check, CircleDot, Eye, GitPullRequest, LayoutDashboard, LogOut, Menu, Moon, RefreshCw, Sun, Timer, Flame, MessageSquareWarning, ExternalLink, Activity as ActivityIcon,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
@@ -11,7 +11,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { Separator } from "@/components/ui/separator"
 import { TooltipProvider, Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import {
-  DropdownMenu, DropdownMenuContent, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger,
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import {
   clearToken, compact, fetchDashboard, GhError, getRate, loadToken, saveToken, type Dashboard, type Section,
@@ -44,7 +44,56 @@ function loginError(e: unknown) {
   return msg
 }
 
+/* ---------- navigation ---------- */
+interface NavItem { id: string; label: string; icon: React.ElementType; count?: number | null }
+const TAB_IDS = ["overview", "feedback", "prs", "issues", "inbox", "repos", "activity"]
+
+/* ---------- routing (hash based, real browser history) ---------- */
+// #prs, #inbox … and #feedback/<owner>/<repo>/<number> for one PR's feedback
+interface Route { tab: string; pr: string | null }
+function parseHash(): Route {
+  const [t, ...rest] = decodeURIComponent(location.hash.slice(1)).split("/")
+  const tab = TAB_IDS.includes(t) ? t : "overview"
+  return { tab, pr: tab === "feedback" && rest.length === 3 ? rest.join("/") : null }
+}
+const hrefFor = (r: Route) => (r.tab === "overview" ? location.pathname + location.search : `#${r.tab}${r.pr ? "/" + r.pr : ""}`)
+export const prKey = (p: { repository: { nameWithOwner: string }; number: number }) => `${p.repository.nameWithOwner}/${p.number}`
+
+function useRoute() {
+  const [route, setRoute] = useState<Route>(parseHash)
+  useEffect(() => {
+    const onPop = () => { setRoute(parseHash()); window.scrollTo({ top: 0 }) }
+    window.addEventListener("popstate", onPop)
+    return () => window.removeEventListener("popstate", onPop)
+  }, [])
+  const navigate = useCallback((r: Route, opts: { replace?: boolean } = {}) => {
+    const cur = parseHash()
+    if (cur.tab === r.tab && cur.pr === r.pr) return
+    const fn = opts.replace ? history.replaceState : history.pushState
+    fn.call(history, { ghqv: true }, "", hrefFor(r))
+    setRoute(r)
+    if (!opts.replace) window.scrollTo({ top: 0 })
+  }, [])
+  return [route, navigate] as const
+}
+
+function buildNav(data: Dashboard | null): NavItem[] {
+  const n = <T,>(s: Section<T> | undefined, fn: (d: T) => number) => (s && s.ok ? fn(s.data) : null)
+  return [
+    { id: "overview", label: "Overview", icon: LayoutDashboard },
+    { id: "feedback", label: "Review feedback", icon: MessageSquareWarning, count: n(data?.myPrs, (d) => d.items.reduce((a, p) => a + p.unresolvedThreads, 0)) },
+    { id: "prs", label: "Pull requests", icon: GitPullRequest, count: n(data?.reviewPrs, (d) => d.total) },
+    { id: "issues", label: "Issues", icon: CircleDot },
+    { id: "inbox", label: "Inbox", icon: Bell, count: n(data?.notifications, (d) => d.length) },
+    { id: "repos", label: "Repositories", icon: BookMarked },
+    { id: "activity", label: "Activity", icon: ActivityIcon },
+  ]
+}
+
 export default function App() {
+  const [route, navigate] = useRoute()
+  const tab = route.tab
+  const setTab = (t: string) => navigate({ tab: t, pr: null })
   const [token, setToken] = useState<string | null>(loadToken)
   const [data, setData] = useState<Dashboard | null>(null)
   const [loading, setLoading] = useState(false)
@@ -109,11 +158,14 @@ export default function App() {
           onRefresh={() => load(token)}
           auto={auto}
           onAuto={setAuto}
+          nav={buildNav(data)}
+          tab={tab}
+          onTab={setTab}
           onSignOut={() => { clearToken(); setToken(null); setData(null); setError(null) }}
         />
-        <main className="mx-auto max-w-7xl px-4 pb-16 sm:px-6">
+        <main className="mx-auto max-w-7xl px-3 pb-16 sm:px-6">
           {error && data && <div className="mb-4"><SectionError error={new Error(error)} hint={error} /></div>}
-          {data ? <Body data={data} token={token} setData={setData} /> : <LoadingSkeleton />}
+          {data ? <Body data={data} token={token} setData={setData} tab={tab} setTab={setTab} fbPr={route.pr} navigate={navigate} nav={buildNav(data)} /> : <LoadingSkeleton />}
         </main>
       </div>
     </TooltipProvider>
@@ -124,16 +176,17 @@ export default function App() {
 function Header(props: {
   data: Dashboard | null; loading: boolean; dark: boolean; onTheme: () => void; onRefresh: () => void
   auto: string; onAuto: (v: string) => void; onSignOut: () => void
+  nav: NavItem[]; tab: string; onTab: (t: string) => void
 }) {
   const { data, loading } = props
   const u = data?.user
   const rate = getRate()
   return (
-    <header className="sticky top-0 z-30 mb-6 border-b bg-background/80 backdrop-blur">
-      <div className="mx-auto flex h-16 max-w-7xl items-center gap-3 px-4 sm:px-6">
+    <header className="sticky top-0 z-30 mb-4 border-b bg-background/80 backdrop-blur md:mb-6">
+      <div className="mx-auto flex h-14 max-w-7xl items-center gap-3 px-3 sm:px-6 md:h-16">
         {u ? (
           <a href={u.html_url} target="_blank" rel="noopener" className="flex min-w-0 items-center gap-3">
-            <Avatar className="size-9"><AvatarImage src={u.avatar_url} /><AvatarFallback>{u.login.slice(0, 2)}</AvatarFallback></Avatar>
+            <Avatar className="size-8 md:size-9"><AvatarImage src={u.avatar_url} /><AvatarFallback>{u.login.slice(0, 2)}</AvatarFallback></Avatar>
             <div className="min-w-0 leading-tight">
               <div className="truncate font-semibold">{u.name || u.login}</div>
               <div className="truncate text-xs text-muted-foreground">@{u.login}{u.company ? ` · ${u.company}` : ""}</div>
@@ -149,6 +202,7 @@ function Header(props: {
               {rate && ` · API ${rate.remaining}/${rate.limit}`}
             </span>
           )}
+          <div className="hidden items-center gap-1.5 md:flex">
           <Tooltip>
             <TooltipTrigger asChild>
               <Button variant="outline" size="sm" onClick={props.onRefresh} disabled={loading}>
@@ -175,30 +229,102 @@ function Header(props: {
               </DropdownMenuRadioGroup>
             </DropdownMenuContent>
           </DropdownMenu>
-          <Button variant="outline" size="icon-sm" onClick={props.onTheme} aria-label="Toggle theme">
+          </div>
+          <Button variant="ghost" size="icon" className="md:size-8 md:border md:border-border" onClick={props.onTheme} aria-label="Toggle theme">
             {props.dark ? <Sun /> : <Moon />}
           </Button>
           <Tooltip>
             <TooltipTrigger asChild>
-              <Button variant="ghost" size="icon-sm" onClick={props.onSignOut} aria-label="Forget token"><LogOut /></Button>
+              <Button variant="ghost" size="icon-sm" className="hidden md:inline-flex" onClick={props.onSignOut} aria-label="Forget token"><LogOut /></Button>
             </TooltipTrigger>
             <TooltipContent>Forget token</TooltipContent>
           </Tooltip>
+          <MobileMenu {...props} />
         </div>
       </div>
     </header>
   )
 }
 
+/* ---------- mobile menu ---------- */
+function MobileMenu(props: {
+  data: Dashboard | null; loading: boolean; onRefresh: () => void; auto: string; onAuto: (v: string) => void
+  onSignOut: () => void; nav: NavItem[]; tab: string; onTab: (t: string) => void
+}) {
+  const u = props.data?.user
+  const rate = getRate()
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button variant="ghost" size="icon" className="md:hidden" aria-label="Open menu"><Menu className="size-5" /></Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" sideOffset={8} className="w-[min(20rem,calc(100vw-1.5rem))] p-0">
+        {u && (
+          <div className="flex items-center gap-3 border-b px-4 py-3">
+            <Avatar className="size-10"><AvatarImage src={u.avatar_url} /><AvatarFallback>{u.login.slice(0, 2)}</AvatarFallback></Avatar>
+            <div className="min-w-0 leading-tight">
+              <div className="truncate text-base font-semibold">{u.name || u.login}</div>
+              <div className="truncate text-sm text-muted-foreground">@{u.login}{u.company ? ` · ${u.company}` : ""}</div>
+            </div>
+          </div>
+        )}
+        <div className="p-1.5">
+          {props.nav.map((n) => (
+            <DropdownMenuItem key={n.id} onSelect={() => props.onTab(n.id)} className="gap-3 px-3 py-2.5 text-[15px]">
+              <n.icon className="size-5 text-muted-foreground" />
+              <span>{n.label}</span>
+              {!!n.count && <Badge className="h-5 px-1.5 text-[11px]">{n.count}</Badge>}
+              {props.tab === n.id && <Check className="ml-auto size-5" style={{ color: "var(--status-good)" }} />}
+            </DropdownMenuItem>
+          ))}
+        </div>
+        <DropdownMenuSeparator className="m-0" />
+        <div className="p-1.5">
+          <DropdownMenuItem onSelect={(e) => { e.preventDefault(); props.onRefresh() }} disabled={props.loading} className="gap-3 px-3 py-2.5 text-[15px]">
+            <RefreshCw className={`size-5 text-muted-foreground ${props.loading ? "animate-spin" : ""}`} />
+            Refresh
+            {props.data && <span className="ml-auto text-xs text-muted-foreground">{props.data.loadedAt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>}
+          </DropdownMenuItem>
+          <DropdownMenuSub>
+            <DropdownMenuSubTrigger className="gap-3 px-3 py-2.5 text-[15px]">
+              <Timer className="size-5 text-muted-foreground" />
+              Auto refresh
+              <span className="ml-auto text-xs text-muted-foreground">{props.auto === "0" ? "Off" : `${props.auto} min`}</span>
+            </DropdownMenuSubTrigger>
+            <DropdownMenuSubContent>
+              <DropdownMenuRadioGroup value={props.auto} onValueChange={props.onAuto}>
+                <DropdownMenuRadioItem value="0">Off</DropdownMenuRadioItem>
+                <DropdownMenuRadioItem value="2">Every 2 min</DropdownMenuRadioItem>
+                <DropdownMenuRadioItem value="5">Every 5 min</DropdownMenuRadioItem>
+                <DropdownMenuRadioItem value="15">Every 15 min</DropdownMenuRadioItem>
+              </DropdownMenuRadioGroup>
+            </DropdownMenuSubContent>
+          </DropdownMenuSub>
+          {rate && <div className="px-3 pt-1 pb-1.5 text-xs text-muted-foreground">API {rate.remaining}/{rate.limit} left this hour</div>}
+        </div>
+        <DropdownMenuSeparator className="m-0" />
+        <div className="p-1.5">
+          <DropdownMenuItem onSelect={props.onSignOut} className="gap-3 px-3 py-2.5 text-[15px]">
+            <LogOut className="size-5 text-muted-foreground" />Sign out
+          </DropdownMenuItem>
+        </div>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
+
 /* ---------- body ---------- */
 const count = <T,>(s: Section<T>, fn: (d: T) => number) => (s.ok ? fn(s.data) : null)
 
-function Body({ data, token, setData }: { data: Dashboard; token: string; setData: (d: Dashboard) => void }) {
-  const TABS = ["overview", "feedback", "prs", "issues", "inbox", "repos", "activity"]
-  const [tab, setTabState] = useState(() => (TABS.includes(location.hash.slice(1)) ? location.hash.slice(1) : "overview"))
-  const [fbPr, setFbPr] = useState<string | null>(null)
-  const openFeedback = (id: string) => { setFbPr(id); setTab("feedback"); window.scrollTo({ top: 0 }) }
-  const setTab = (t: string) => { setTabState(t); history.replaceState(null, "", t === "overview" ? location.pathname + location.search : "#" + t) }
+function Body({ data, token, setData, tab, setTab, fbPr, navigate, nav }: {
+  data: Dashboard; token: string; setData: (d: Dashboard) => void
+  tab: string; setTab: (t: string) => void; fbPr: string | null; navigate: (r: Route, o?: { replace?: boolean }) => void; nav: NavItem[]
+}) {
+  const openFeedback = (id: string) => {
+    const pr = data.myPrs.ok ? data.myPrs.data.items.find((p) => p.id === id) : undefined
+    navigate({ tab: "feedback", pr: pr ? prKey(pr) : null })
+  }
+  const current = nav.find((n) => n.id === tab) ?? nav[0]
   const reviewN = count(data.reviewPrs, (d) => d.total)
   const myPrN = count(data.myPrs, (d) => d.total)
   const assignedN = count(data.assigned, (d) => d.total)
@@ -238,8 +364,13 @@ function Body({ data, token, setData }: { data: Dashboard; token: string; setDat
   ]
 
   return (
-    <Tabs value={tab} onValueChange={setTab} className="gap-6">
-      <div className="overflow-x-auto">
+    <Tabs value={tab} onValueChange={setTab} className="gap-4 md:gap-6">
+      <h1 className="flex items-center gap-2 text-lg font-semibold md:hidden">
+        <current.icon className="size-5 text-muted-foreground" />
+        {current.label}
+        {!!current.count && <Badge className="h-5 px-1.5 text-[11px]">{current.count}</Badge>}
+      </h1>
+      <div className="hidden overflow-x-auto md:block">
         <TabsList>
           <TabsTrigger value="overview"><LayoutDashboard />Overview</TabsTrigger>
           <TabsTrigger value="feedback"><MessageSquareWarning />Review feedback {!!unresolvedN && <Badge className="ml-1 h-4 px-1.5 text-[10px]">{unresolvedN}</Badge>}</TabsTrigger>
@@ -253,7 +384,7 @@ function Body({ data, token, setData }: { data: Dashboard; token: string; setDat
 
       {/* ---------- OVERVIEW ---------- */}
       <TabsContent value="overview" className="space-y-6">
-        <div className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-6">
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-3 md:gap-4 xl:grid-cols-6">
           {stats.map((s) => (
             <button key={s.label} onClick={() => setTab(s.tab)} className="text-left">
               <Card size="sm" className="h-full transition-colors hover:bg-accent/50">
@@ -262,7 +393,7 @@ function Body({ data, token, setData }: { data: Dashboard; token: string; setDat
                     {s.label}
                     <s.icon className="size-4" />
                   </CardDescription>
-                  <div className={`text-3xl leading-tight font-semibold tabular-nums ${s.hot ? "text-[color:var(--series-1)]" : ""}`}>
+                  <div className={`text-2xl leading-tight md:text-3xl font-semibold tabular-nums ${s.hot ? "text-[color:var(--series-1)]" : ""}`}>
                     {s.value ?? "–"}
                   </div>
                   <p className="text-xs text-muted-foreground">{s.sub}</p>
@@ -272,7 +403,7 @@ function Body({ data, token, setData }: { data: Dashboard; token: string; setDat
           ))}
         </div>
 
-        <div className="grid gap-6 lg:grid-cols-2">
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
           <Card>
             <CardHeader>
               <CardTitle>Waiting on your review</CardTitle>
@@ -321,7 +452,7 @@ function Body({ data, token, setData }: { data: Dashboard; token: string; setDat
           </CardContent>
         </Card>
 
-        <div className="grid gap-6 lg:grid-cols-3">
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
           <Card className="lg:col-span-2">
             <CardHeader>
               <CardTitle>Unread notifications</CardTitle>
@@ -341,11 +472,12 @@ function Body({ data, token, setData }: { data: Dashboard; token: string; setDat
 
       {/* ---------- FEEDBACK ---------- */}
       <TabsContent value="feedback">
-        {data.myPrs.ok ? <FeedbackTab prs={myPrs} token={token} loadedAt={data.loadedAt} selectedId={fbPr} onSelect={setFbPr} /> : <SectionError error={data.myPrs.error} />}
+        {data.myPrs.ok ? <FeedbackTab prs={myPrs} token={token} loadedAt={data.loadedAt} selectedKey={fbPr}
+          onSelect={(key, replace) => navigate({ tab: "feedback", pr: key }, { replace })} /> : <SectionError error={data.myPrs.error} />}
       </TabsContent>
 
       {/* ---------- PULL REQUESTS ---------- */}
-      <TabsContent value="prs" className="grid gap-6 lg:grid-cols-2">
+      <TabsContent value="prs" className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <Card>
           <CardHeader>
             <CardTitle>Review requests</CardTitle>
@@ -380,7 +512,7 @@ function Body({ data, token, setData }: { data: Dashboard; token: string; setDat
       </TabsContent>
 
       {/* ---------- ISSUES ---------- */}
-      <TabsContent value="issues" className="grid gap-6 lg:grid-cols-2">
+      <TabsContent value="issues" className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         {([["Assigned to me", data.assigned, "https://github.com/issues/assigned", true], ["Opened by me", data.created, "https://github.com/issues", false]] as const).map(([title, s, href, showAuthor]) => (
           <Card key={title}>
             <CardHeader>
@@ -423,7 +555,7 @@ function Body({ data, token, setData }: { data: Dashboard; token: string; setDat
       </TabsContent>
 
       {/* ---------- ACTIVITY ---------- */}
-      <TabsContent value="activity" className="grid gap-6 lg:grid-cols-[3fr_2fr]">
+      <TabsContent value="activity" className="grid grid-cols-1 gap-6 lg:grid-cols-[3fr_2fr]">
         <div className="space-y-6">
           <Card>
             <CardHeader><CardTitle>Contributions per month</CardTitle><CardDescription>Last 12 months</CardDescription></CardHeader>
@@ -458,7 +590,7 @@ function LoadingSkeleton() {
       <div className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-6">
         {Array.from({ length: 6 }).map((_, i) => <Skeleton key={i} className="h-28 rounded-xl" />)}
       </div>
-      <div className="grid gap-6 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <Skeleton className="h-72 rounded-xl" />
         <Skeleton className="h-72 rounded-xl" />
       </div>
