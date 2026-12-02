@@ -24,6 +24,7 @@ import { EventList, NotificationList } from "@/components/dash/activity"
 import { FeedbackTab } from "@/components/dash/feedback"
 import { ConflictsView } from "@/components/dash/conflicts"
 import { useInstall } from "@/lib/install"
+import { Logo } from "@/components/logo"
 import { PrivacyPage } from "@/components/dash/privacy"
 
 /* ---------- theme ---------- */
@@ -203,17 +204,10 @@ function Header(props: {
   return (
     <header className="sticky top-0 z-30 mb-4 border-b bg-background/80 backdrop-blur md:mb-6">
       <div className="mx-auto flex h-14 max-w-7xl items-center gap-3 px-3 sm:px-6 md:h-16">
-        {u ? (
-          <a href={u.html_url} target="_blank" rel="noopener" className="flex min-w-0 items-center gap-3">
-            <Avatar className="size-8 md:size-9"><AvatarImage src={u.avatar_url} /><AvatarFallback>{u.login.slice(0, 2)}</AvatarFallback></Avatar>
-            <div className="min-w-0 leading-tight">
-              <div className="truncate font-semibold">{u.name || u.login}</div>
-              <div className="truncate text-xs text-muted-foreground">@{u.login}{u.company ? ` · ${u.company}` : ""}</div>
-            </div>
-          </a>
-        ) : (
-          <div className="flex items-center gap-3"><Skeleton className="size-9 rounded-full" /><Skeleton className="h-4 w-32" /></div>
-        )}
+        <button type="button" onClick={() => props.onTab("overview")} className="flex shrink-0 items-center gap-2.5 rounded-md focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none" aria-label="GitBoard home">
+          <Logo className="size-8" />
+          <span className="text-lg font-semibold tracking-tight">GitBoard</span>
+        </button>
         <div className="ml-auto flex items-center gap-1.5">
           {data && (
             <span className="hidden text-xs text-muted-foreground md:inline">
@@ -253,16 +247,46 @@ function Header(props: {
           <Button variant="ghost" size="icon" className="md:size-8 md:border md:border-border" onClick={props.onTheme} aria-label="Toggle theme">
             {props.dark ? <Sun /> : <Moon />}
           </Button>
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button variant="ghost" size="icon-sm" className="hidden md:inline-flex" onClick={props.onSignOut} aria-label="Forget token"><LogOut /></Button>
-            </TooltipTrigger>
-            <TooltipContent>Forget token</TooltipContent>
-          </Tooltip>
+          <ProfileMenu user={u} onSignOut={props.onSignOut} onPrivacy={() => props.onTab("privacy")} />
           <MobileMenu {...props} />
         </div>
       </div>
     </header>
+  )
+}
+
+/* ---------- profile (desktop, right side of the header) ---------- */
+function ProfileMenu({ user: u, onSignOut, onPrivacy }: { user: Dashboard["user"] | undefined; onSignOut: () => void; onPrivacy: () => void }) {
+  if (!u) return <div className="hidden items-center gap-2 pl-1 md:flex"><Skeleton className="size-8 rounded-full" /><Skeleton className="hidden h-4 w-24 lg:block" /></div>
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <button type="button" className="ml-1 hidden items-center gap-2.5 rounded-full py-1 pr-1 pl-1 text-left hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none md:flex lg:rounded-lg lg:pr-2.5" aria-label="Account menu">
+          <Avatar className="size-8"><AvatarImage src={u.avatar_url} /><AvatarFallback>{u.login.slice(0, 2)}</AvatarFallback></Avatar>
+          <span className="hidden max-w-40 min-w-0 leading-tight lg:block">
+            <span className="block truncate text-sm font-semibold">{u.name || u.login}</span>
+            <span className="block truncate text-xs text-muted-foreground">@{u.login}</span>
+          </span>
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" sideOffset={8} className="w-64 p-0">
+        <div className="flex items-center gap-3 border-b px-3 py-3">
+          <Avatar className="size-9"><AvatarImage src={u.avatar_url} /><AvatarFallback>{u.login.slice(0, 2)}</AvatarFallback></Avatar>
+          <div className="min-w-0 leading-tight">
+            <div className="truncate font-semibold">{u.name || u.login}</div>
+            <div className="truncate text-xs text-muted-foreground">@{u.login}{u.company ? ` · ${u.company}` : ""}</div>
+          </div>
+        </div>
+        <div className="p-1">
+          <DropdownMenuItem asChild><a href={u.html_url} target="_blank" rel="noopener"><ExternalLink />Your GitHub profile</a></DropdownMenuItem>
+          <DropdownMenuItem onSelect={onPrivacy}><ShieldCheck />Privacy</DropdownMenuItem>
+        </div>
+        <DropdownMenuSeparator className="m-0" />
+        <div className="p-1">
+          <DropdownMenuItem onSelect={onSignOut}><LogOut />Sign out</DropdownMenuItem>
+        </div>
+      </DropdownMenuContent>
+    </DropdownMenu>
   )
 }
 
