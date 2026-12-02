@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react"
 import {
-  Bell, BookMarked, Check, CircleDot, Eye, GitPullRequest, LayoutDashboard, LogOut, Menu, Moon, RefreshCw, Sun, Timer, Flame, MessageSquareWarning, ExternalLink, Activity as ActivityIcon,
+  Bell, BookMarked, Check, Download, ShieldCheck, CircleDot, Eye, GitMerge, Lock, GitPullRequest, LayoutDashboard, LogOut, Menu, Moon, RefreshCw, Sun, Timer, Flame, MessageSquareWarning, ExternalLink, Activity as ActivityIcon,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
@@ -14,7 +14,7 @@ import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import {
-  clearToken, compact, fetchDashboard, GhError, getRate, loadToken, saveToken, type Dashboard, type Section,
+  clearToken, compact, fetchDashboard, GhError, getRate, loadToken, saveToken, type Contributions, type Dashboard, type PullRequest, type Section,
 } from "@/lib/github"
 import { Login } from "@/components/dash/login"
 import { Empty, IssueRow, PrRow, SectionError } from "@/components/dash/items"
@@ -22,6 +22,9 @@ import { Heatmap, LanguageBreakdown, MonthlyChart } from "@/components/dash/char
 import { ReposTable } from "@/components/dash/repos"
 import { EventList, NotificationList } from "@/components/dash/activity"
 import { FeedbackTab } from "@/components/dash/feedback"
+import { ConflictsView } from "@/components/dash/conflicts"
+import { useInstall } from "@/lib/install"
+import { PrivacyPage } from "@/components/dash/privacy"
 
 /* ---------- theme ---------- */
 function useTheme() {
@@ -46,15 +49,17 @@ function loginError(e: unknown) {
 
 /* ---------- navigation ---------- */
 interface NavItem { id: string; label: string; icon: React.ElementType; count?: number | null }
-const TAB_IDS = ["overview", "feedback", "prs", "issues", "inbox", "repos", "activity"]
+const TAB_IDS = ["overview", "feedback", "prs", "issues", "inbox", "repos", "activity", "conflicts", "privacy"]
 
 /* ---------- routing (hash based, real browser history) ---------- */
-// #prs, #inbox … and #feedback/<owner>/<repo>/<number> for one PR's feedback
+// #prs, #inbox … plus #feedback/<owner>/<repo>/<number> and #conflicts/<owner>/<repo>/<number> for one PR
 interface Route { tab: string; pr: string | null }
 function parseHash(): Route {
   const [t, ...rest] = decodeURIComponent(location.hash.slice(1)).split("/")
-  const tab = TAB_IDS.includes(t) ? t : "overview"
-  return { tab, pr: tab === "feedback" && rest.length === 3 ? rest.join("/") : null }
+  let tab = TAB_IDS.includes(t) ? t : "overview"
+  const pr = (tab === "feedback" || tab === "conflicts") && rest.length === 3 ? rest.join("/") : null
+  if (tab === "conflicts" && !pr) tab = "prs"
+  return { tab, pr }
 }
 const hrefFor = (r: Route) => (r.tab === "overview" ? location.pathname + location.search : `#${r.tab}${r.pr ? "/" + r.pr : ""}`)
 export const prKey = (p: { repository: { nameWithOwner: string }; number: number }) => `${p.repository.nameWithOwner}/${p.number}`
@@ -139,10 +144,19 @@ export default function App() {
     return () => window.removeEventListener("keydown", h)
   }, [token, loading, load])
 
+  if (tab === "privacy") {
+    return (
+      <PrivacyPage
+        onBack={() => (history.state?.ghqv ? history.back() : navigate({ tab: "overview", pr: null }, { replace: true }))}
+        onCleared={() => { setToken(null); setData(null); setError(null) }}
+      />
+    )
+  }
+
   if (!token || (!data && !loading && error)) {
     return (
       <TooltipProvider>
-        <Login busy={loading} error={error} onSubmit={(t, r) => load(t, r)} />
+        <Login busy={loading} error={error} onSubmit={(t, r) => load(t, r)} onPrivacy={() => setTab("privacy")} />
       </TooltipProvider>
     )
   }
@@ -167,6 +181,11 @@ export default function App() {
           {error && data && <div className="mb-4"><SectionError error={new Error(error)} hint={error} /></div>}
           {data ? <Body data={data} token={token} setData={setData} tab={tab} setTab={setTab} fbPr={route.pr} navigate={navigate} nav={buildNav(data)} /> : <LoadingSkeleton />}
         </main>
+        <footer className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-2 gap-y-1 px-3 pb-8 text-xs text-muted-foreground sm:px-6">
+          <ShieldCheck className="size-3.5" />
+          Runs in your browser. Your token is only sent to api.github.com.
+          <button onClick={() => setTab("privacy")} className="underline underline-offset-2 hover:text-foreground">Privacy</button>
+        </footer>
       </div>
     </TooltipProvider>
   )
@@ -230,6 +249,7 @@ function Header(props: {
             </DropdownMenuContent>
           </DropdownMenu>
           </div>
+          <InstallButton />
           <Button variant="ghost" size="icon" className="md:size-8 md:border md:border-border" onClick={props.onTheme} aria-label="Toggle theme">
             {props.dark ? <Sun /> : <Moon />}
           </Button>
@@ -246,6 +266,20 @@ function Header(props: {
   )
 }
 
+/* ---------- install as app ---------- */
+function InstallButton() {
+  const { canInstall, install } = useInstall()
+  if (!canInstall) return null
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button variant="outline" size="sm" className="hidden md:inline-flex" onClick={install}><Download />Install</Button>
+      </TooltipTrigger>
+      <TooltipContent>Install as an app with its own window</TooltipContent>
+    </Tooltip>
+  )
+}
+
 /* ---------- mobile menu ---------- */
 function MobileMenu(props: {
   data: Dashboard | null; loading: boolean; onRefresh: () => void; auto: string; onAuto: (v: string) => void
@@ -253,6 +287,7 @@ function MobileMenu(props: {
 }) {
   const u = props.data?.user
   const rate = getRate()
+  const { canInstall, install } = useInstall()
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -304,12 +339,52 @@ function MobileMenu(props: {
         </div>
         <DropdownMenuSeparator className="m-0" />
         <div className="p-1.5">
+          <DropdownMenuItem onSelect={() => props.onTab("privacy")} className="gap-3 px-3 py-2.5 text-[15px]">
+            <ShieldCheck className="size-5 text-muted-foreground" />Privacy
+          </DropdownMenuItem>
+          {canInstall && (
+            <DropdownMenuItem onSelect={install} className="gap-3 px-3 py-2.5 text-[15px]">
+              <Download className="size-5 text-muted-foreground" />Install app
+            </DropdownMenuItem>
+          )}
           <DropdownMenuItem onSelect={props.onSignOut} className="gap-3 px-3 py-2.5 text-[15px]">
             <LogOut className="size-5 text-muted-foreground" />Sign out
           </DropdownMenuItem>
         </div>
       </DropdownMenuContent>
     </DropdownMenu>
+  )
+}
+
+/* ---------- contribution tiles ---------- */
+// GitHub's own totals only count commits that reached a default branch and leave out
+// private work it won't itemise, so PRs / reviews / issues come from search instead.
+function ContribStats({ c }: { c: Contributions }) {
+  const tiles: [string, number, string][] = [
+    ["Commits", c.commits, "on default branches"],
+    ["Pull requests", c.prsOpened ?? c.prs, "opened"],
+    ["Reviews", c.prsReviewed ?? c.reviews, "PRs reviewed"],
+    ["Issues", c.issuesOpened ?? c.issues, "opened"],
+  ]
+  return (
+    <div className="grid grid-cols-2 content-start gap-3 sm:grid-cols-4 xl:grid-cols-2">
+      {tiles.map(([l, v, sub]) => (
+        <div key={l} className="rounded-lg border p-3">
+          <div className="text-xs text-muted-foreground">{l}</div>
+          <div className="text-xl font-semibold tabular-nums">{v.toLocaleString()}</div>
+          <div className="text-xs text-muted-foreground">{sub}</div>
+        </div>
+      ))}
+      {c.restricted > 0 && (
+        <p className="col-span-full flex gap-1.5 text-xs text-muted-foreground">
+          <Lock className="mt-0.5 size-3 shrink-0" />
+          <span>
+            <b className="font-medium text-foreground tabular-nums">{c.restricted.toLocaleString()}</b> of the {c.total.toLocaleString()} are in private repos
+            that GitHub only reports as a total, so they aren’t split into the numbers above.
+          </span>
+        </p>
+      )}
+    </div>
   )
 }
 
@@ -324,7 +399,9 @@ function Body({ data, token, setData, tab, setTab, fbPr, navigate, nav }: {
     const pr = data.myPrs.ok ? data.myPrs.data.items.find((p) => p.id === id) : undefined
     navigate({ tab: "feedback", pr: pr ? prKey(pr) : null })
   }
-  const current = nav.find((n) => n.id === tab) ?? nav[0]
+  const openConflicts = (pr: PullRequest) => navigate({ tab: "conflicts", pr: prKey(pr) })
+  const leaveConflicts = () => (history.state?.ghqv ? history.back() : navigate({ tab: "prs", pr: null }, { replace: true }))
+  const current = tab === "conflicts" ? { id: "conflicts", label: "Merge conflicts", icon: GitMerge, count: null } : nav.find((n) => n.id === tab) ?? nav[0]
   const reviewN = count(data.reviewPrs, (d) => d.total)
   const myPrN = count(data.myPrs, (d) => d.total)
   const assignedN = count(data.assigned, (d) => d.total)
@@ -412,7 +489,7 @@ function Body({ data, token, setData, tab, setTab, fbPr, navigate, nav }: {
             </CardHeader>
             <CardContent>
               {!data.reviewPrs.ok ? <SectionError error={data.reviewPrs.error} /> :
-                data.reviewPrs.data.items.length ? <ul>{data.reviewPrs.data.items.slice(0, 5).map((p) => <PrRow key={p.id} pr={p} showAuthor />)}</ul> :
+                data.reviewPrs.data.items.length ? <ul>{data.reviewPrs.data.items.slice(0, 5).map((p) => <PrRow key={p.id} pr={p} showAuthor onOpenConflicts={openConflicts} />)}</ul> :
                 <Empty>No reviews waiting on you 🎉</Empty>}
             </CardContent>
           </Card>
@@ -424,7 +501,7 @@ function Body({ data, token, setData, tab, setTab, fbPr, navigate, nav }: {
             </CardHeader>
             <CardContent>
               {!data.myPrs.ok ? <SectionError error={data.myPrs.error} /> :
-                needsAttention.length ? <ul>{needsAttention.slice(0, 5).map((p) => <PrRow key={p.id} pr={p} onOpenFeedback={openFeedback} />)}</ul> :
+                needsAttention.length ? <ul>{needsAttention.slice(0, 5).map((p) => <PrRow key={p.id} pr={p} onOpenFeedback={openFeedback} onOpenConflicts={openConflicts} />)}</ul> :
                 <Empty>{readyToMerge.length ? `All clear — ${readyToMerge.length} PR${readyToMerge.length > 1 ? "s" : ""} ready to merge` : "All clear"}</Empty>}
             </CardContent>
           </Card>
@@ -439,14 +516,7 @@ function Body({ data, token, setData, tab, setTab, fbPr, navigate, nav }: {
             {!data.contributions.ok ? <SectionError error={data.contributions.error} /> : (
               <div className="grid gap-6 xl:grid-cols-[auto_1fr]">
                 <Heatmap data={data.contributions.data} />
-                <div className="grid grid-cols-2 content-start gap-3 sm:grid-cols-4 xl:grid-cols-2">
-                  {([["Commits", data.contributions.data.commits], ["Pull requests", data.contributions.data.prs], ["Reviews", data.contributions.data.reviews], ["Issues", data.contributions.data.issues]] as const).map(([l, v]) => (
-                    <div key={l} className="rounded-lg border p-3">
-                      <div className="text-xs text-muted-foreground">{l}</div>
-                      <div className="text-xl font-semibold tabular-nums">{v.toLocaleString()}</div>
-                    </div>
-                  ))}
-                </div>
+                <ContribStats c={data.contributions.data} />
               </div>
             )}
           </CardContent>
@@ -476,6 +546,14 @@ function Body({ data, token, setData, tab, setTab, fbPr, navigate, nav }: {
           onSelect={(key, replace) => navigate({ tab: "feedback", pr: key }, { replace })} /> : <SectionError error={data.myPrs.error} />}
       </TabsContent>
 
+      {/* ---------- MERGE CONFLICTS (one PR) ---------- */}
+      <TabsContent value="conflicts">
+        {tab === "conflicts" && fbPr && (
+          <ConflictsView prKey={fbPr} token={token} onBack={leaveConflicts}
+            prs={[...(data.myPrs.ok ? data.myPrs.data.items : []), ...(data.reviewPrs.ok ? data.reviewPrs.data.items : [])]} />
+        )}
+      </TabsContent>
+
       {/* ---------- PULL REQUESTS ---------- */}
       <TabsContent value="prs" className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <Card>
@@ -486,7 +564,7 @@ function Body({ data, token, setData, tab, setTab, fbPr, navigate, nav }: {
           </CardHeader>
           <CardContent>
             {!data.reviewPrs.ok ? <SectionError error={data.reviewPrs.error} /> :
-              data.reviewPrs.data.items.length ? <ul>{data.reviewPrs.data.items.map((p) => <PrRow key={p.id} pr={p} showAuthor />)}</ul> : <Empty>No reviews waiting on you 🎉</Empty>}
+              data.reviewPrs.data.items.length ? <ul>{data.reviewPrs.data.items.map((p) => <PrRow key={p.id} pr={p} showAuthor onOpenConflicts={openConflicts} />)}</ul> : <Empty>No reviews waiting on you 🎉</Empty>}
           </CardContent>
         </Card>
         <div className="space-y-6">
@@ -498,7 +576,7 @@ function Body({ data, token, setData, tab, setTab, fbPr, navigate, nav }: {
             </CardHeader>
             <CardContent>
               {!data.myPrs.ok ? <SectionError error={data.myPrs.error} /> :
-                data.myPrs.data.items.length ? <ul>{data.myPrs.data.items.map((p) => <PrRow key={p.id} pr={p} onOpenFeedback={openFeedback} />)}</ul> : <Empty>No open PRs</Empty>}
+                data.myPrs.data.items.length ? <ul>{data.myPrs.data.items.map((p) => <PrRow key={p.id} pr={p} onOpenFeedback={openFeedback} onOpenConflicts={openConflicts} />)}</ul> : <Empty>No open PRs</Empty>}
             </CardContent>
           </Card>
           <Card>

@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { LayoutDashboard, KeyRound, Loader2, ShieldCheck } from "lucide-react"
+import { KeyRound, Loader2, ShieldCheck } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
@@ -7,8 +7,11 @@ import { Label } from "@/components/ui/label"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Separator } from "@/components/ui/separator"
+import { Logo } from "@/components/logo"
 
-export function Login({ onSubmit, error, busy }: { onSubmit: (token: string, remember: boolean) => void; error: string | null; busy: boolean }) {
+export function Login({ onSubmit, error, busy, onPrivacy }: {
+  onSubmit: (token: string, remember: boolean) => void; error: string | null; busy: boolean; onPrivacy: () => void
+}) {
   const [token, setToken] = useState("")
   const [remember, setRemember] = useState(true)
   const submit = () => token.trim() && onSubmit(token.trim().replace(/^(token|bearer)\s+/i, ""), remember)
@@ -17,10 +20,8 @@ export function Login({ onSubmit, error, busy }: { onSubmit: (token: string, rem
     <div className="flex min-h-svh items-center justify-center bg-muted/40 p-4">
       <Card className="w-full max-w-md">
         <CardHeader>
-          <div className="mb-2 flex size-10 items-center justify-center rounded-lg bg-primary text-primary-foreground">
-            <LayoutDashboard className="size-5" />
-          </div>
-          <CardTitle className="text-xl">GitHub Quick View</CardTitle>
+          <Logo className="mb-2 size-11" />
+          <CardTitle className="text-xl">GitBoard</CardTitle>
           <CardDescription>Your PRs, reviews, issues, notifications and repos on one screen.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -57,7 +58,10 @@ export function Login({ onSubmit, error, busy }: { onSubmit: (token: string, rem
         <CardFooter className="flex-col items-start gap-3 text-xs text-muted-foreground">
           <p className="flex items-start gap-2">
             <ShieldCheck className="mt-0.5 size-4 shrink-0" />
-            The token stays in this browser and is only sent to api.github.com.
+            <span>
+              The token stays in this browser and is only sent to api.github.com.{" "}
+              <button type="button" onClick={onPrivacy} className="underline underline-offset-2 hover:text-foreground">How your data is handled</button>
+            </span>
           </p>
           <details className="w-full">
             <summary className="cursor-pointer font-medium text-foreground">How do I create a token?</summary>

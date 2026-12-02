@@ -3,7 +3,7 @@ import { ChevronLeft, GitPullRequest } from "lucide-react"
 import Markdown from "react-markdown"
 import remarkGfm from "remark-gfm"
 import {
-  AlertOctagon, CheckCircle2, ChevronDown, ChevronRight, ExternalLink, FileCode2, HelpCircle, Lightbulb, Loader2, MessageSquare, Sparkles, MessageSquareWarning,
+  AlertOctagon, CheckCircle2, ChevronDown, ChevronsDownUp, ChevronsUpDown, ChevronRight, ExternalLink, FileCode2, HelpCircle, Lightbulb, Loader2, MessageSquare, Sparkles, MessageSquareWarning,
 } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -86,7 +86,7 @@ function hunkSlice(t: ReviewThread, hunk: string): { context: string[]; target: 
   return { context, target }
 }
 
-function CodeLine({ html, n, sign, className }: { html: string; n?: number | null; sign?: string; className?: string }) {
+export function CodeLine({ html, n, sign, className }: { html: string; n?: number | null; sign?: string; className?: string }) {
   return (
     <div className={cn("flex", className)}>
       <span className="w-9 shrink-0 pr-2 text-right text-muted-foreground/60 select-none sm:w-12 sm:pr-3">{n ?? ""}</span>
@@ -174,7 +174,33 @@ function Person({ a, size = "size-6" }: { a: { login: string; avatarUrl: string 
 }
 
 /* ---------- thread ---------- */
-function Thread({ t, kind }: { t: ReviewThread; kind: Kind }) {
+/** One-line plain-text preview of a comment for the collapsed state. */
+function preview(body: string) {
+  const text = body
+    .replace(/```suggestion[\s\S]*?```/g, " [suggested change] ")
+    .replace(/```[\s\S]*?```/g, " [code] ")
+    .replace(/<!--[\s\S]*?-->/g, " ")
+    .replace(/[#>*_`~]|\[(.*?)\]\(.*?\)/g, (m, link) => link ?? "")
+    .replace(/\s+/g, " ")
+    .trim()
+  return text || "(no text)"
+}
+
+function CollapseToggle({ collapsed, onToggle, label }: { collapsed: boolean; onToggle: () => void; label: string }) {
+  return (
+    <button
+      type="button"
+      onClick={(e) => { e.stopPropagation(); onToggle() }}
+      aria-expanded={!collapsed}
+      aria-label={`${collapsed ? "Expand" : "Collapse"} ${label}`}
+      className="-m-1 inline-flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+    >
+      {collapsed ? <ChevronRight className="size-4" /> : <ChevronDown className="size-4" />}
+    </button>
+  )
+}
+
+function Thread({ t, kind, collapsed, onToggle }: { t: ReviewThread; kind: Kind; collapsed: boolean; onToggle: () => void }) {
   const [open, setOpen] = useState(false)
   const [first, ...replies] = t.comments.nodes
   if (!first) return null
@@ -184,17 +210,22 @@ function Thread({ t, kind }: { t: ReviewThread; kind: Kind }) {
   const showContext = !hasSuggestion(first.body)
   return (
     <div className={cn("min-w-0 rounded-lg border bg-card p-2.5 sm:p-3", kind === "blocking" && "border-l-4 border-l-[color:var(--status-critical)]")}>
-      <div className="mb-2 flex flex-wrap items-center gap-2 text-xs">
+      <div onClick={onToggle} className={cn("flex cursor-pointer flex-wrap items-center gap-2 text-xs select-none", !collapsed && "mb-2")}>
+        <CollapseToggle collapsed={collapsed} onToggle={onToggle} label="comment" />
         <Person a={first.author} />
         <span className="text-sm font-medium">{first.author?.login ?? "ghost"}</span>
         <KindBadge kind={kind} />
         {t.isOutdated && <Badge variant="outline" className="border-dashed font-normal">Outdated</Badge>}
         {t.isResolved && <Badge variant="secondary" className="font-normal">Resolved</Badge>}
         <span className="text-muted-foreground">{start && end && start !== end ? `L${start}–${end}` : end ? `L${end}` : ""} · {ago(first.createdAt)}</span>
+        {collapsed && replies.length > 0 && <span className="text-muted-foreground">· {replies.length} repl{replies.length === 1 ? "y" : "ies"}</span>}
         <Button variant="ghost" size="xs" asChild className="ml-auto">
-          <a href={first.url} target="_blank" rel="noopener" aria-label="Reply on GitHub"><span className="hidden sm:inline">Reply on GitHub</span><ExternalLink /></a>
+          <a href={first.url} target="_blank" rel="noopener" aria-label="Reply on GitHub" onClick={(e) => e.stopPropagation()}><span className="hidden sm:inline">Reply on GitHub</span><ExternalLink /></a>
         </Button>
       </div>
+      {collapsed ? (
+        <p onClick={onToggle} className="mt-1.5 cursor-pointer truncate pl-7 text-sm text-muted-foreground">{preview(first.body)}</p>
+      ) : <>
       {showContext && <CodeContext context={context} target={before} end={end} lang={lang} />}
       <Body body={first.body} before={before} start={start} lang={lang} />
       {replies.length > 0 && (
@@ -226,6 +257,7 @@ function Thread({ t, kind }: { t: ReviewThread; kind: Kind }) {
           )}
         </div>
       )}
+      </>}
     </div>
   )
 }
@@ -316,6 +348,16 @@ function PrDetail({ pr, fb, filter, setFilter, vis, setVis, index, total, onPrev
   const byFile = new Map<string, Classified[]>()
   for (const c of threads) byFile.set(c.t.path, [...(byFile.get(c.t.path) ?? []), c])
 
+  // Collapsed threads, review summaries ("r:" ids) and files ("f:" paths). Reset per PR.
+  const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set())
+  useEffect(() => setCollapsed(new Set()), [pr.id])
+  const isCollapsed = (k: string) => collapsed.has(k)
+  const toggle = (k: string) => setCollapsed((prev) => { const n = new Set(prev); if (n.has(k)) n.delete(k); else n.add(k); return n })
+  const allKeys = [...summaries.map((r) => "r:" + r.id), ...threads.map((c) => c.t.id)]
+  const anyOpen = allKeys.some((k) => !collapsed.has(k))
+  const collapseAll = () => setCollapsed(new Set(allKeys))
+  const expandAll = () => setCollapsed(new Set())
+
   return (
     <Card className="min-w-0">
       <CardHeader className="border-b">
@@ -379,6 +421,11 @@ function PrDetail({ pr, fb, filter, setFilter, vis, setVis, index, total, onPrev
           </Button>
         ))}
         <div className="flex w-full items-center gap-4 px-2 pt-1 text-sm sm:ml-auto sm:w-auto sm:p-0">
+          {allKeys.length > 0 && (
+            <Button variant="ghost" size="xs" className="-ml-2 sm:ml-0" onClick={anyOpen ? collapseAll : expandAll}>
+              {anyOpen ? <><ChevronsDownUp />Collapse all</> : <><ChevronsUpDown />Expand all</>}
+            </Button>
+          )}
           <div className="flex items-center gap-2">
             <Checkbox id="fo" checked={vis.showOutdated} onCheckedChange={(v) => setVis({ ...vis, showOutdated: v === true })} />
             <Label htmlFor="fo" className="font-normal">Outdated</Label>
@@ -393,7 +440,8 @@ function PrDetail({ pr, fb, filter, setFilter, vis, setVis, index, total, onPrev
       <CardContent className="space-y-5">
         {summaries.map((r) => (
           <div key={r.id} className="rounded-lg border border-l-4 border-l-[color:var(--status-critical)] p-3">
-            <div className="mb-2 flex flex-wrap items-center gap-2 text-xs">
+            <div onClick={() => toggle("r:" + r.id)} className={cn("flex cursor-pointer flex-wrap items-center gap-2 text-xs select-none", !isCollapsed("r:" + r.id) && "mb-2")}>
+              <CollapseToggle collapsed={isCollapsed("r:" + r.id)} onToggle={() => toggle("r:" + r.id)} label="review" />
               <Person a={r.author} />
               <span className="text-sm font-medium">{r.author?.login}</span>
               <Badge variant="outline" className="gap-1 font-normal">
@@ -401,20 +449,30 @@ function PrDetail({ pr, fb, filter, setFilter, vis, setVis, index, total, onPrev
               </Badge>
               <span className="text-muted-foreground">{ago(r.submittedAt)}</span>
               <Button variant="ghost" size="xs" asChild className="ml-auto">
-                <a href={r.url} target="_blank" rel="noopener">Open <ExternalLink /></a>
+                <a href={r.url} target="_blank" rel="noopener" onClick={(e) => e.stopPropagation()}>Open <ExternalLink /></a>
               </Button>
             </div>
-            <Body body={r.body} before={[]} start={null} lang={null} />
+            {isCollapsed("r:" + r.id)
+              ? <p onClick={() => toggle("r:" + r.id)} className="mt-1.5 cursor-pointer truncate pl-7 text-sm text-muted-foreground">{preview(r.body)}</p>
+              : <Body body={r.body} before={[]} start={null} lang={null} />}
           </div>
         ))}
         {[...byFile.entries()].map(([path, list]) => (
           <div key={path} className="space-y-2">
-            <div className="flex items-center gap-2 font-mono text-xs text-muted-foreground">
-              <FileCode2 className="size-3.5" />
+            <button
+              type="button"
+              onClick={() => toggle("f:" + path)}
+              aria-expanded={!isCollapsed("f:" + path)}
+              className="flex w-full min-w-0 items-center gap-2 rounded-md py-0.5 text-left font-mono text-xs text-muted-foreground hover:text-foreground"
+            >
+              {isCollapsed("f:" + path) ? <ChevronRight className="size-3.5 shrink-0" /> : <ChevronDown className="size-3.5 shrink-0" />}
+              <FileCode2 className="size-3.5 shrink-0" />
               <span className="truncate">{path}</span>
-              <span>· {list.length}</span>
-            </div>
-            {list.map((c) => <Thread key={c.t.id} t={c.t} kind={c.kind} />)}
+              <span className="shrink-0">· {list.length}</span>
+            </button>
+            {!isCollapsed("f:" + path) && list.map((c) => (
+              <Thread key={c.t.id} t={c.t} kind={c.kind} collapsed={isCollapsed(c.t.id)} onToggle={() => toggle(c.t.id)} />
+            ))}
           </div>
         ))}
         {!summaries.length && !threads.length && (

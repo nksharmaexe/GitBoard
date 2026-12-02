@@ -1,8 +1,24 @@
-# GitHub Quick View
+# GitBoard
 
-A one-page dashboard for your GitHub: review requests, your PRs with CI and review status, unresolved review feedback (with suggested changes and syntax highlighting), issues, notifications, repositories and contribution activity.
+A one-page dashboard for your GitHub work: what needs your review, how your PRs are doing, the feedback you still have to address, and why a PR has conflicts, without clicking through GitHub.
+
+It runs entirely in your browser. There is no backend, no account and no tracking; your token is only sent to `api.github.com`. See [Privacy](#privacy).
 
 Built with React, TypeScript, Vite, Tailwind CSS v4 and shadcn/ui.
+
+## Features
+
+- **Overview:** stat tiles, PRs waiting on your review, your PRs that need attention, contribution heatmap, unread notifications, languages.
+- **Review feedback:** every unresolved review thread on your PRs, one PR at a time.
+  - Each comment is tagged **Blocking**, **Suggested change**, **Question**, **Comment** or **Nit**.
+  - Suggested changes are shown as diffs, with syntax highlighting.
+  - Comments, reviews and whole files can be collapsed, or use **Collapse all**.
+- **Merge conflicts:** click **Conflicts · view** on any PR to see which files clash with the base branch, both sides' changes next to each other, who changed them, and the git commands to fix it.
+- **Pull requests / Issues / Inbox / Repositories / Activity:** CI and review badges, a notification inbox with mark-as-read, a sortable repo table, and an activity timeline.
+- **Works on phones:** a mobile menu and layouts that fit small screens.
+- **Real URLs:** every tab and PR has its own address (e.g. `#feedback/owner/repo/123`), so Back/Forward and bookmarks work.
+- **Installable** as an app with its own window, and opens offline.
+- Light and dark mode, auto refresh, keyboard shortcuts.
 
 ## Run it
 
@@ -11,41 +27,103 @@ npm install      # once
 npm run dev      # dev server at http://localhost:5173
 ```
 
-Paste a GitHub personal access token on the sign-in screen. It stays in your browser and is only sent to `api.github.com`.
+Paste a GitHub personal access token on the sign-in screen.
 
-**Token:** GitHub → Settings → Developer settings → Personal access tokens → Tokens (classic). Scopes: `repo`, `notifications`, and `read:org` for org repos. Fine-grained tokens work too, but can't read notifications.
+### Token
 
-## Build a standalone file
+GitHub → Settings → Developer settings → Personal access tokens → **Tokens (classic)**:
+
+| Scope | Needed for |
+|---|---|
+| `repo` | private repos, PRs, reviews, CI status |
+| `notifications` | the Inbox tab |
+| `read:org` | PRs and repos in your organisations |
+
+- Give the token an **expiry date**.
+- If your org uses SAML single sign-on, click **Configure SSO → Authorize** next to the token on GitHub.
+- Fine-grained tokens also work, but GitHub doesn't let them read notifications.
+
+## Build
 
 ```bash
-npm run build
+npm run build    # → dist/
+npm run preview  # serve the build at http://localhost:4173
 ```
 
-Produces `dist/index.html`: one self-contained file (all JS, CSS and fonts inlined) you can double-click to open, no server needed.
+`dist/index.html` is one self-contained file (all JS, CSS and fonts inlined). Next to it are the app icons, `manifest.webmanifest` and `sw.js`. Paths are relative, so `dist/` can be hosted from any folder of any static host (GitHub Pages, Netlify, Vercel…).
+
+Open the built app over `http(s)://`. Opening `dist/index.html` straight from disk works, but it can't be installed, and pages opened from disk can share browser storage with each other.
+
+## Install it as an app
+
+Open a served build (`npm run preview`, or your hosted copy), then:
+
+- **Chrome / Edge:** click **Install** in the header, or the install icon in the address bar. On a phone it's **Install app** in the ☰ menu.
+- **Safari on Mac:** File → **Add to Dock**.
+- **iPhone / iPad:** Share → **Add to Home Screen**.
+
+It then opens in its own window. `sw.js` caches only the app's own files so it starts offline; nothing from `api.github.com` is ever cached. Installing needs `https://` or `localhost`. The dev server skips the service worker on purpose, so it never serves a stale page.
+
+## Privacy
+
+The full policy is in the app: click **Privacy** in the footer, in the ☰ menu, or on the sign-in screen. You can also go to `#privacy` directly. In short:
+
+- **Stored in your browser:** only `ghqv_token` (your token), `ghqv_theme`, `ghqv_auto`, and the `ghqv-shell-v2` offline cache of the app's own files. Without "Remember on this computer", the token is kept only until you close the tab.
+- **GitHub data** is held in memory only and is gone when you reload or close the page.
+- **Network:** `api.github.com` (with your token), `avatars.githubusercontent.com`, images that PR comments link to, and the host serving the app. Nothing else: no analytics, fonts or third-party scripts.
+- **Writes to GitHub:** only "mark notification as read", when you click it.
+- **Removing it:** sign out, or use **Remove all data from this browser** on the privacy page. To stop the token working, revoke it on GitHub.
+
+If you change what the app stores or which servers it contacts, update `src/components/dash/privacy.tsx` and its `PRIVACY_UPDATED` date, and this section.
+
+## Security notes
+
+- The token sits in browser storage as plain text, so anything else served from the same address and port can read it. Don't run untrusted projects on the same `localhost` port, and prefer a dedicated host or port for this app.
+- Comment markdown is rendered without raw HTML, and highlighted code is escaped, so a malicious comment can't run scripts.
+- Every npm dependency runs inside the page. Keep them few and run `npm audit` now and then.
 
 ## Project layout
 
 ```
+index.html                 page shell, theme bootstrap, app/manifest links
+public/
+  manifest.webmanifest     app name, colours, icons, shortcuts (installable app)
+  sw.js                    service worker: offline cache of the app's own files only
+  icon-*.png, favicon.*   app icons (source artwork in design/logo/)
 src/
-  main.tsx                 entry point
-  App.tsx                  header, tabs, Overview / PRs / Issues / Inbox / Repos / Activity
-  index.css                Tailwind + shadcn theme, chart palette, code highlighting colors
+  main.tsx                 entry point, registers the service worker in production
+  App.tsx                  routing, header, mobile menu, tabs, Overview / PRs / Issues / Inbox / Repos / Activity
+  index.css                Tailwind + shadcn theme, chart palette, code highlighting colours
   lib/
-    github.ts              GitHub REST + GraphQL calls, types, token storage
+    github.ts              GitHub REST + GraphQL calls, types, token storage, conflict detection
     highlight.ts           syntax highlighting (highlight.js), language detection, dedent
+    install.ts             "Install app" prompt handling
     utils.ts               cn() class helper
+  components/logo.tsx      GitBoard logo
   components/
-    ui/                    shadcn/ui components (generated; add more with `npx shadcn add <name>`)
+    ui/                    shadcn/ui components (add more with `npx shadcn add <name>`)
     dash/
       login.tsx            token sign-in screen
       items.tsx            PR / issue rows, CI + review badges, empty/error states
-      feedback.tsx         Review feedback tab: PR list + per-PR threads, suggestion diffs
+      feedback.tsx         Review feedback: PR list, threads, suggestion diffs, collapsing
+      conflicts.tsx        Merge conflicts view for one PR
+      privacy.tsx          Privacy page and "remove all data"
       charts.tsx           contribution heatmap, monthly bar chart, language breakdown
       repos.tsx            searchable, sortable repository table
       activity.tsx         notifications list, recent activity timeline
 ```
 
+## URLs
+
+| Address | Shows |
+|---|---|
+| `/` | Overview |
+| `#feedback`, `#prs`, `#issues`, `#inbox`, `#repos`, `#activity` | that tab |
+| `#feedback/<owner>/<repo>/<number>` | review feedback for one PR |
+| `#conflicts/<owner>/<repo>/<number>` | merge conflicts for one PR |
+| `#privacy` | privacy page (works signed out too) |
+
 ## Keyboard shortcuts
 
-- `R` – refresh
-- `J` / `K` – next / previous PR in Review feedback
+- `R`: refresh
+- `J` / `K`: next / previous PR in Review feedback

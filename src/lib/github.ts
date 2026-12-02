@@ -112,6 +112,10 @@ export interface Contributions {
   total: number
   weeks: ContribDay[][]
   commits: number; prs: number; reviews: number; issues: number
+  /** from search (counts every PR/issue the token can see, any branch) */
+  prsOpened: number | null; prsReviewed: number | null; issuesOpened: number | null
+  /** contributions in private repos GitHub won't itemise for this token */
+  restricted: number
 }
 
 export type Section<T> = { ok: true; data: T } | { ok: false; error: GhError | Error }
@@ -155,11 +159,15 @@ query($mine: String!, $review: String!, $merged: String!, $assigned: String!, $c
 }`
 
 const CONTRIB_QUERY = `
-query($login: String!) {
+query($login: String!, $prs: String!, $reviews: String!, $issues: String!) {
   user(login: $login) { contributionsCollection {
     totalCommitContributions totalPullRequestContributions totalPullRequestReviewContributions totalIssueContributions
+    restrictedContributionsCount
     contributionCalendar { totalContributions weeks { contributionDays { date contributionCount weekday } } }
   } }
+  prs: search(query: $prs, type: ISSUE) { issueCount }
+  reviews: search(query: $reviews, type: ISSUE) { issueCount }
+  issues: search(query: $issues, type: ISSUE) { issueCount }
 }`
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -182,6 +190,7 @@ export async function fetchUser(token: string) {
 export async function fetchDashboard(token: string): Promise<Dashboard> {
   const user = await fetchUser(token)
   const L = user.login
+  const yearAgo = new Date(Date.now() - 365 * 864e5).toISOString().slice(0, 10)
 
   const searches = graphql<any>(token, SEARCH_QUERY, { // eslint-disable-line @typescript-eslint/no-explicit-any
     mine: `is:open is:pr author:${L} archived:false sort:updated-desc`,
@@ -198,7 +207,12 @@ export async function fetchDashboard(token: string): Promise<Dashboard> {
     settle(request<Notification[]>(token, "/notifications?per_page=50").then((r) => r.data)),
     settle(request<GhEvent[]>(token, `/users/${L}/events?per_page=50`).then((r) => r.data)),
     settle(
-      graphql<any>(token, CONTRIB_QUERY, { login: L }).then((d) => { // eslint-disable-line @typescript-eslint/no-explicit-any
+      graphql<any>(token, CONTRIB_QUERY, { // eslint-disable-line @typescript-eslint/no-explicit-any
+        login: L,
+        prs: `is:pr author:${L} created:>=${yearAgo}`,
+        reviews: `is:pr reviewed-by:${L} -author:${L} created:>=${yearAgo}`,
+        issues: `is:issue author:${L} created:>=${yearAgo}`,
+      }).then((d) => {
         const c = d.user.contributionsCollection
         return {
           total: c.contributionCalendar.totalContributions,
@@ -207,6 +221,10 @@ export async function fetchDashboard(token: string): Promise<Dashboard> {
           prs: c.totalPullRequestContributions,
           reviews: c.totalPullRequestReviewContributions,
           issues: c.totalIssueContributions,
+          prsOpened: d.prs?.issueCount ?? null,
+          prsReviewed: d.reviews?.issueCount ?? null,
+          issuesOpened: d.issues?.issueCount ?? null,
+          restricted: c.restrictedContributionsCount ?? 0,
         } satisfies Contributions
       }),
     ),
@@ -298,4 +316,129 @@ export async function fetchFeedback(token: string, ids: string[]): Promise<Recor
     }
   }))
   return out
+}
+
+/* ---------- merge conflicts ---------- */
+// GitHub's API doesn't list conflicting files, so we work it out the way git would:
+// diff merge-base → your branch and merge-base → base branch, then look for files
+// (and line ranges) that both sides changed. Overlapping/adjacent edits = likely conflict.
+export interface DiffHunk {
+  header: string; oldStart: number; newStart: number; lines: string[]
+  /** changed span in merge-base coordinates, in half-lines (line n = 2n, insertion before n = 2n-1) */
+  span: [number, number] | null
+}
+export interface BaseCommit {
+  sha: string; message: string; url: string; date: string | null
+  author: { login: string; avatarUrl: string } | null; authorName: string | null
+}
+export interface ConflictFile {
+  path: string
+  reason: "overlap" | "deleted" | "both"   // overlapping lines · deleted on one side · touched on both, no overlap found
+  ours: DiffHunk[]; theirs: DiffHunk[]
+  pairs: { ours: DiffHunk[]; theirs: DiffHunk[] }[]
+  oursStatus: string; theirsStatus: string
+  patchMissing: boolean
+  commits: BaseCommit[]
+}
+export interface ConflictReport {
+  repo: string; number: number; url: string
+  base: string; head: string; headLabel: string
+  mergeable: boolean | null; mergeableState: string
+  mergeBase: { sha: string; date: string | null }
+  behindBy: number; aheadBy: number
+  files: ConflictFile[]
+  truncated: boolean
+}
+
+interface CompareFile { filename: string; previous_filename?: string; status: string; patch?: string }
+
+export function parsePatch(patch: string | undefined): DiffHunk[] {
+  if (!patch) return []
+  const hunks: DiffHunk[] = []
+  let cur: DiffHunk | null = null
+  let oldLn = 0
+  let lo = Infinity, hi = -Infinity
+  const close = () => { if (cur) { cur.span = lo <= hi ? [lo, hi] : null; hunks.push(cur) } }
+  for (const line of patch.split("\n")) {
+    const m = line.match(/^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@(.*)$/)
+    if (m) {
+      close()
+      cur = { header: m[3].trim(), oldStart: +m[1], newStart: +m[2], lines: [], span: null }
+      oldLn = +m[1]; lo = Infinity; hi = -Infinity
+      continue
+    }
+    if (!cur || line.startsWith("\\")) continue
+    cur.lines.push(line)
+    if (line[0] === "-") { lo = Math.min(lo, 2 * oldLn); hi = Math.max(hi, 2 * oldLn); oldLn++ }
+    else if (line[0] === "+") { lo = Math.min(lo, 2 * oldLn - 1); hi = Math.max(hi, 2 * oldLn - 1) }
+    else oldLn++
+  }
+  close()
+  return hunks
+}
+
+// git treats touching edits (no unchanged line between them) as a conflict
+const touches = (a: [number, number], b: [number, number]) => a[0] <= b[1] + 2 && b[0] <= a[1] + 2
+
+export async function fetchConflicts(token: string, repo: string, number: number): Promise<ConflictReport> {
+  const enc = encodeURIComponent
+  const { data: pr } = await request<any>(token, `/repos/${repo}/pulls/${number}`)
+  const base: string = pr.base.ref
+  const { data: mine } = await request<any>(token, `/repos/${repo}/compare/${enc(base)}...${pr.head.sha}`)
+  const mb = mine.merge_base_commit
+  const { data: theirs } = await request<any>(token, `/repos/${repo}/compare/${mb.sha}...${enc(base)}`)
+
+  const ours = new Map<string, CompareFile>()
+  for (const f of (mine.files ?? []) as CompareFile[]) { ours.set(f.filename, f); if (f.previous_filename) ours.set(f.previous_filename, f) }
+
+  const files: ConflictFile[] = []
+  for (const t of (theirs.files ?? []) as CompareFile[]) {
+    const o = ours.get(t.filename) ?? (t.previous_filename ? ours.get(t.previous_filename) : undefined)
+    if (!o) continue
+    const oh = parsePatch(o.patch), th = parsePatch(t.patch)
+    const pairs: ConflictFile["pairs"] = []
+    for (const a of oh) {
+      if (!a.span) continue
+      const hit = th.filter((b) => b.span && touches(a.span!, b.span))
+      if (!hit.length) continue
+      // merge into an existing pair if it shares a base-side hunk
+      const existing = pairs.find((p) => p.theirs.some((b) => hit.includes(b)))
+      if (existing) { existing.ours.push(a); for (const b of hit) if (!existing.theirs.includes(b)) existing.theirs.push(b) }
+      else pairs.push({ ours: [a], theirs: hit })
+    }
+    const deleted = o.status === "removed" || t.status === "removed"
+    files.push({
+      path: o.filename === t.filename ? t.filename : `${o.filename} ↔ ${t.filename}`,
+      reason: deleted ? "deleted" : pairs.length ? "overlap" : "both",
+      ours: oh, theirs: th, pairs,
+      oursStatus: o.status, theirsStatus: t.status,
+      patchMissing: (!o.patch && o.status !== "removed") || (!t.patch && t.status !== "removed"),
+      commits: [],
+    })
+  }
+  const rank = { overlap: 0, deleted: 1, both: 2 } as const
+  files.sort((a, b) => rank[a.reason] - rank[b.reason] || a.path.localeCompare(b.path))
+
+  // who changed these files on the base branch since you branched off
+  const since = mb.commit?.committer?.date ?? null
+  await Promise.all(files.filter((f) => f.reason !== "both" || f.patchMissing).slice(0, 10).map(async (f) => {
+    try {
+      const q = `sha=${enc(base)}&path=${enc(f.path.split(" ↔ ").pop()!)}&per_page=5${since ? `&since=${enc(since)}` : ""}`
+      const { data } = await request<any[]>(token, `/repos/${repo}/commits?${q}`)
+      f.commits = data.filter((c) => c.sha !== mb.sha).map((c) => ({
+        sha: c.sha, url: c.html_url, message: String(c.commit?.message ?? "").split("\n")[0],
+        date: c.commit?.author?.date ?? null, authorName: c.commit?.author?.name ?? null,
+        author: c.author ? { login: c.author.login, avatarUrl: c.author.avatar_url } : null,
+      }))
+    } catch { /* best effort */ }
+  }))
+
+  return {
+    repo, number, url: pr.html_url, base, head: pr.head.ref, headLabel: pr.head.label,
+    mergeable: pr.mergeable, mergeableState: pr.mergeable_state ?? "unknown",
+    mergeBase: { sha: mb.sha, date: since },
+    behindBy: mine.behind_by ?? 0, aheadBy: mine.ahead_by ?? 0,
+    files,
+    truncated: (mine.files?.length ?? 0) >= 300 || (theirs.files?.length ?? 0) >= 300,
+  }
 }

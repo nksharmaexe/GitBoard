@@ -52,7 +52,9 @@ function Who({ author }: { author: { login: string; avatarUrl: string } | null }
   )
 }
 
-export function PrRow({ pr, showAuthor = false, onOpenFeedback }: { pr: PullRequest; showAuthor?: boolean; onOpenFeedback?: (id: string) => void }) {
+export function PrRow({ pr, showAuthor = false, onOpenFeedback, onOpenConflicts }: {
+  pr: PullRequest; showAuthor?: boolean; onOpenFeedback?: (id: string) => void; onOpenConflicts?: (pr: PullRequest) => void
+}) {
   const Icon = pr.mergedAt ? GitMerge : pr.isDraft ? GitPullRequestDraft : GitPullRequest
   return (
     <li className="group flex gap-3 rounded-lg px-2 py-2.5 hover:bg-muted/60">
@@ -94,7 +96,13 @@ export function PrRow({ pr, showAuthor = false, onOpenFeedback }: { pr: PullRequ
               )
             )}
             {pr.mergeable === "CONFLICTING" && (
-              <Badge variant="outline" className="gap-1 font-normal"><AlertCircle className="size-3" style={{ color: "var(--status-critical)" }} />Conflicts</Badge>
+              onOpenConflicts ? (
+                <button onClick={() => onOpenConflicts(pr)} className="rounded-4xl focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
+                  <Badge variant="outline" className="cursor-pointer gap-1 font-normal hover:bg-muted"><AlertCircle className="size-3" style={{ color: "var(--status-critical)" }} />Conflicts · view</Badge>
+                </button>
+              ) : (
+                <Badge variant="outline" className="gap-1 font-normal"><AlertCircle className="size-3" style={{ color: "var(--status-critical)" }} />Conflicts</Badge>
+              )
             )}
             {pr.labels.map((l) => <LabelChip key={l.name} label={l} />)}
           </div>
