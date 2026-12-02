@@ -1,0 +1,150 @@
+import { AlertCircle, CheckCircle2, CircleDashed, CircleDot, GitPullRequest, GitPullRequestDraft, MessageSquare, XCircle, Clock, GitMerge, Inbox, MessageSquareWarning } from "lucide-react"
+import { Badge } from "@/components/ui/badge"
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
+import { ago, GhError, type CheckState, type Issue, type Label, type PullRequest } from "@/lib/github"
+
+export function CheckBadge({ state }: { state: CheckState }) {
+  if (!state) return null
+  const map = {
+    SUCCESS: { icon: CheckCircle2, label: "Checks passing", color: "var(--status-good)" },
+    FAILURE: { icon: XCircle, label: "Checks failing", color: "var(--status-critical)" },
+    ERROR: { icon: XCircle, label: "Checks errored", color: "var(--status-critical)" },
+    PENDING: { icon: Clock, label: "Checks running", color: "var(--status-warning)" },
+    EXPECTED: { icon: Clock, label: "Checks expected", color: "var(--status-warning)" },
+  } as const
+  const m = map[state]
+  const Icon = m.icon
+  return (
+    <Badge variant="outline" className="gap-1 font-normal">
+      <Icon className="size-3" style={{ color: m.color }} />
+      {m.label.replace("Checks ", "CI ")}
+    </Badge>
+  )
+}
+
+export function ReviewBadge({ decision }: { decision: PullRequest["reviewDecision"] }) {
+  if (!decision) return null
+  if (decision === "APPROVED")
+    return <Badge variant="outline" className="gap-1 font-normal"><CheckCircle2 className="size-3" style={{ color: "var(--status-good)" }} />Approved</Badge>
+  if (decision === "CHANGES_REQUESTED")
+    return <Badge variant="outline" className="gap-1 font-normal"><AlertCircle className="size-3" style={{ color: "var(--status-critical)" }} />Changes requested</Badge>
+  return <Badge variant="outline" className="gap-1 font-normal"><CircleDashed className="size-3 text-muted-foreground" />Review required</Badge>
+}
+
+export function LabelChip({ label }: { label: Label }) {
+  return (
+    <Badge variant="secondary" className="gap-1 font-normal">
+      <span className="size-2 rounded-full" style={{ background: `#${label.color}` }} />
+      {label.name}
+    </Badge>
+  )
+}
+
+function Who({ author }: { author: { login: string; avatarUrl: string } | null }) {
+  if (!author) return null
+  return (
+    <Avatar className="size-5">
+      <AvatarImage src={author.avatarUrl} alt={author.login} />
+      <AvatarFallback className="text-[10px]">{author.login.slice(0, 2)}</AvatarFallback>
+    </Avatar>
+  )
+}
+
+export function PrRow({ pr, showAuthor = false, onOpenFeedback }: { pr: PullRequest; showAuthor?: boolean; onOpenFeedback?: (id: string) => void }) {
+  const Icon = pr.mergedAt ? GitMerge : pr.isDraft ? GitPullRequestDraft : GitPullRequest
+  return (
+    <li className="group flex gap-3 rounded-lg px-2 py-2.5 hover:bg-muted/60">
+      <Icon className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+      <div className="min-w-0 flex-1 space-y-1.5">
+        <a href={pr.url} target="_blank" rel="noopener" className="block truncate font-medium hover:underline" title={pr.title}>
+          {pr.title}
+        </a>
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+          {showAuthor && <Who author={pr.author} />}
+          <span>{pr.repository.nameWithOwner} #{pr.number}</span>
+          <span>·</span>
+          <span>{pr.mergedAt ? `merged ${ago(pr.mergedAt)}` : `updated ${ago(pr.updatedAt)}`}</span>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <span className="tabular-nums">
+                <span className="text-[color:var(--status-good)]">+{pr.additions}</span>{" "}
+                <span className="text-[color:var(--status-critical)]">−{pr.deletions}</span>
+              </span>
+            </TooltipTrigger>
+            <TooltipContent>{pr.changedFiles} files changed</TooltipContent>
+          </Tooltip>
+          {pr.comments.totalCount > 0 && (
+            <span className="inline-flex items-center gap-1"><MessageSquare className="size-3" />{pr.comments.totalCount}</span>
+          )}
+        </div>
+        {!pr.mergedAt && (
+          <div className="flex flex-wrap gap-1.5">
+            {pr.isDraft && <Badge variant="outline" className="border-dashed font-normal">Draft</Badge>}
+            <CheckBadge state={pr.checks} />
+            <ReviewBadge decision={pr.reviewDecision} />
+            {pr.unresolvedThreads > 0 && (
+              onOpenFeedback ? (
+                <button onClick={() => onOpenFeedback(pr.id)} className="rounded-4xl focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
+                  <Badge variant="outline" className="cursor-pointer gap-1 font-normal hover:bg-muted"><MessageSquareWarning className="size-3" style={{ color: "var(--status-warning)" }} />{pr.unresolvedThreads} unresolved · view</Badge>
+                </button>
+              ) : (
+                <Badge variant="outline" className="gap-1 font-normal"><MessageSquareWarning className="size-3" style={{ color: "var(--status-warning)" }} />{pr.unresolvedThreads} unresolved</Badge>
+              )
+            )}
+            {pr.mergeable === "CONFLICTING" && (
+              <Badge variant="outline" className="gap-1 font-normal"><AlertCircle className="size-3" style={{ color: "var(--status-critical)" }} />Conflicts</Badge>
+            )}
+            {pr.labels.map((l) => <LabelChip key={l.name} label={l} />)}
+          </div>
+        )}
+      </div>
+    </li>
+  )
+}
+
+export function IssueRow({ issue, showAuthor = false }: { issue: Issue; showAuthor?: boolean }) {
+  return (
+    <li className="flex gap-3 rounded-lg px-2 py-2.5 hover:bg-muted/60">
+      <CircleDot className="mt-0.5 size-4 shrink-0" style={{ color: "var(--status-good)" }} />
+      <div className="min-w-0 flex-1 space-y-1.5">
+        <a href={issue.url} target="_blank" rel="noopener" className="block truncate font-medium hover:underline" title={issue.title}>
+          {issue.title}
+        </a>
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+          {showAuthor && <Who author={issue.author} />}
+          <span>{issue.repository.nameWithOwner} #{issue.number}</span>
+          <span>·</span>
+          <span>updated {ago(issue.updatedAt)}</span>
+          {issue.comments.totalCount > 0 && (
+            <span className="inline-flex items-center gap-1"><MessageSquare className="size-3" />{issue.comments.totalCount}</span>
+          )}
+        </div>
+        {issue.labels.length > 0 && (
+          <div className="flex flex-wrap gap-1.5">{issue.labels.map((l) => <LabelChip key={l.name} label={l} />)}</div>
+        )}
+      </div>
+    </li>
+  )
+}
+
+export function Empty({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="flex flex-col items-center justify-center gap-2 py-10 text-sm text-muted-foreground">
+      <Inbox className="size-6 opacity-60" />
+      {children}
+    </div>
+  )
+}
+
+export function SectionError({ error, hint }: { error: Error; hint?: string }) {
+  const status = error instanceof GhError ? error.status : undefined
+  return (
+    <Alert variant="destructive" className="my-2">
+      <AlertCircle />
+      <AlertTitle>Couldn’t load this{status ? ` (${status})` : ""}</AlertTitle>
+      <AlertDescription>{hint ?? error.message.slice(0, 160)}</AlertDescription>
+    </Alert>
+  )
+}

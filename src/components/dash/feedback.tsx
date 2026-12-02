@@ -1,0 +1,516 @@
+import { useEffect, useMemo, useState } from "react"
+import { ChevronLeft, GitPullRequest } from "lucide-react"
+import Markdown from "react-markdown"
+import remarkGfm from "remark-gfm"
+import {
+  AlertOctagon, CheckCircle2, ChevronDown, ChevronRight, ExternalLink, FileCode2, HelpCircle, Lightbulb, Loader2, MessageSquare, Sparkles, MessageSquareWarning,
+} from "lucide-react"
+import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
+import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
+import { Checkbox } from "@/components/ui/checkbox"
+import { Label } from "@/components/ui/label"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import { Skeleton } from "@/components/ui/skeleton"
+import { cn } from "@/lib/utils"
+import { dedent, highlightLines, langFromFence, langFromPath } from "@/lib/highlight"
+import { ago, fetchFeedback, type PrFeedback, type PullRequest, type Review, type ReviewState, type ReviewThread } from "@/lib/github"
+import { CheckBadge, Empty, ReviewBadge, SectionError } from "./items"
+
+/* ---------- classification ---------- */
+export type Kind = "blocking" | "suggestion" | "question" | "comment" | "nit"
+
+const KIND: Record<Kind, { label: string; icon: React.ElementType; color: string; help: string }> = {
+  blocking: { label: "Blocking", icon: AlertOctagon, color: "var(--status-critical)", help: "From a “Request changes” review that’s still standing, or marked (blocking)" },
+  suggestion: { label: "Suggested change", icon: Sparkles, color: "var(--series-1)", help: "Contains a code suggestion you can apply" },
+  question: { label: "Question", icon: HelpCircle, color: "var(--status-warning)", help: "Reviewer asked a question" },
+  comment: { label: "Comment", icon: MessageSquare, color: "var(--muted-foreground)", help: "General review comment" },
+  nit: { label: "Nit", icon: Lightbulb, color: "var(--muted-foreground)", help: "Marked nit / nitpick / optional / non-blocking" },
+}
+const ORDER: Kind[] = ["blocking", "suggestion", "question", "comment", "nit"]
+
+const hasSuggestion = (b: string) => /```suggestion\b/i.test(b)
+
+export function classify(t: ReviewThread, latest: Record<string, ReviewState>): { kind: Kind; hasSuggestion: boolean } {
+  const first = t.comments.nodes[0]
+  const body = first?.body ?? ""
+  const sugg = hasSuggestion(body)
+  const plain = body.replace(/```[\s\S]*?```/g, "").trim()
+  if (/^\W{0,4}(nit|nitpick|minor|optional|non[- ]?blocking)\b/i.test(plain) || /\((non[- ]?blocking|optional|nit)\)/i.test(plain))
+    return { kind: "nit", hasSuggestion: sugg }
+  if (/\(blocking\)|^\W{0,4}blocking\b|^\W{0,4}must\b/i.test(plain)) return { kind: "blocking", hasSuggestion: sugg }
+  const login = first?.author?.login
+  if (first?.pullRequestReview?.state === "CHANGES_REQUESTED" && login && latest[login] === "CHANGES_REQUESTED")
+    return { kind: "blocking", hasSuggestion: sugg }
+  if (sugg) return { kind: "suggestion", hasSuggestion: true }
+  if (/\?\s*$/.test(plain)) return { kind: "question", hasSuggestion: false }
+  return { kind: "comment", hasSuggestion: false }
+}
+
+function KindBadge({ kind }: { kind: Kind }) {
+  const k = KIND[kind]
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Badge variant="outline" className={cn("gap-1 font-normal", kind === "blocking" && "border-[color:var(--status-critical)]/40")}>
+          <k.icon className="size-3" style={{ color: k.color }} />
+          {k.label}
+        </Badge>
+      </TooltipTrigger>
+      <TooltipContent>{k.help}</TooltipContent>
+    </Tooltip>
+  )
+}
+
+const STATE_LABEL: Partial<Record<ReviewState, { label: string; icon: React.ElementType; color: string }>> = {
+  APPROVED: { label: "Approved", icon: CheckCircle2, color: "var(--status-good)" },
+  CHANGES_REQUESTED: { label: "Changes requested", icon: AlertOctagon, color: "var(--status-critical)" },
+  COMMENTED: { label: "Commented", icon: MessageSquare, color: "var(--muted-foreground)" },
+  DISMISSED: { label: "Dismissed", icon: MessageSquare, color: "var(--muted-foreground)" },
+}
+
+/* ---------- code helpers ---------- */
+function lineRange(t: ReviewThread) {
+  const end = t.line ?? t.originalLine
+  const start = t.startLine ?? t.originalStartLine ?? end
+  return { start, end }
+}
+function hunkSlice(t: ReviewThread, hunk: string): { context: string[]; target: string[] } {
+  const { start, end } = lineRange(t)
+  const n = start && end ? Math.max(1, end - start + 1) : 1
+  const drop = t.diffSide === "LEFT" ? "+" : "-"
+  const lines = hunk.split("\n").filter((l) => !l.startsWith("@@") && !l.startsWith(drop) && !l.startsWith("\\")).map((l) => l.slice(1))
+  const target = lines.slice(-n)
+  const context = n < 4 ? lines.slice(Math.max(0, lines.length - n - 3), lines.length - target.length) : []
+  return { context, target }
+}
+
+function CodeLine({ html, n, sign, className }: { html: string; n?: number | null; sign?: string; className?: string }) {
+  return (
+    <div className={cn("flex", className)}>
+      <span className="w-12 shrink-0 pr-3 text-right text-muted-foreground/60 select-none">{n ?? ""}</span>
+      {sign !== undefined && <span className="w-4 shrink-0 text-muted-foreground select-none">{sign}</span>}
+      <span className="pr-4 whitespace-pre" dangerouslySetInnerHTML={{ __html: html || " " }} />
+    </div>
+  )
+}
+
+function SuggestionDiff({ before, after, start, lang }: { before: string[]; after: string; start: number | null; lang: string | null }) {
+  const [b, a] = dedent(before, after.replace(/\n$/, "").split("\n"))
+  const bh = highlightLines(b, lang), ah = highlightLines(a, lang)
+  const same = b.join("\n").trim() === a.join("\n").trim()
+  return (
+    <div className="my-2 overflow-hidden rounded-md border">
+      <div className="flex items-center gap-1.5 border-b bg-muted/60 px-3 py-1.5 text-xs font-medium">
+        <Sparkles className="size-3" style={{ color: "var(--series-1)" }} />
+        Suggested change
+        {same && <span className="font-normal text-muted-foreground">· only whitespace differs</span>}
+      </div>
+      <div className="code overflow-x-auto py-1 font-mono text-xs leading-5">
+        {bh.map((h, i) => <CodeLine key={"b" + i} html={h} sign="-" n={start != null ? start + i : null} className="bg-[color:var(--status-critical)]/10" />)}
+        {ah.map((h, i) => <CodeLine key={"a" + i} html={h} sign="+" className="bg-[color:var(--status-good)]/12" />)}
+      </div>
+    </div>
+  )
+}
+
+function CodeContext({ context, target, end, lang }: { context: string[]; target: string[]; end: number | null; lang: string | null }) {
+  if (!target.length) return null
+  const [c, t] = dedent(context, target)
+  const html = highlightLines([...c, ...t], lang)
+  const first = end != null ? end - t.length + 1 : null
+  return (
+    <div className="code my-2 max-h-96 overflow-auto rounded-md border bg-muted/30 py-1 font-mono text-xs leading-5">
+      {html.map((h, i) => {
+        const isTarget = i >= c.length
+        const n = first != null ? first - c.length + i : null
+        return (
+          <CodeLine key={i} html={h} n={n}
+            className={isTarget ? "bg-[color:var(--series-1)]/8 shadow-[inset_2px_0_0_var(--series-1)]" : "opacity-55"} />
+        )
+      })}
+    </div>
+  )
+}
+
+function Body({ body, before, start, lang }: { body: string; before: string[]; start: number | null; lang: string | null }) {
+  return (
+    <div className="md text-sm">
+      <Markdown
+        remarkPlugins={[remarkGfm]}
+        components={{
+          a: ({ node: _n, ...p }) => <a {...p} target="_blank" rel="noopener" />, // eslint-disable-line @typescript-eslint/no-unused-vars
+          pre: ({ children }) => <>{children}</>,
+          code: ({ className, children }) => {
+            const text = String(children ?? "").replace(/\n$/, "")
+            const fence = className?.match(/language-([\w+#-]+)/)?.[1]
+            if (fence === "suggestion") return <SuggestionDiff before={before} after={text} start={start} lang={lang} />
+            if (className || text.includes("\n")) {
+              const l = langFromFence(fence) ?? (fence ? null : lang)
+              return (
+                <pre className="code my-2 overflow-x-auto rounded-md border bg-muted/30 px-3 py-2 font-mono text-xs leading-5">
+                  <code dangerouslySetInnerHTML={{ __html: highlightLines(text.split("\n"), l).join("\n") }} />
+                </pre>
+              )
+            }
+            return <code className="rounded bg-muted px-1 py-0.5 font-mono text-[0.85em]">{children}</code>
+          },
+        }}
+      >
+        {body}
+      </Markdown>
+    </div>
+  )
+}
+
+function Person({ a, size = "size-6" }: { a: { login: string; avatarUrl: string } | null; size?: string }) {
+  return (
+    <Avatar className={size}>
+      <AvatarImage src={a?.avatarUrl} alt={a?.login} />
+      <AvatarFallback className="text-[10px]">{(a?.login ?? "?").slice(0, 2)}</AvatarFallback>
+    </Avatar>
+  )
+}
+
+/* ---------- thread ---------- */
+function Thread({ t, kind }: { t: ReviewThread; kind: Kind }) {
+  const [open, setOpen] = useState(false)
+  const [first, ...replies] = t.comments.nodes
+  if (!first) return null
+  const { start, end } = lineRange(t)
+  const { context, target: before } = hunkSlice(t, first.diffHunk ?? "")
+  const lang = langFromPath(t.path)
+  const showContext = !hasSuggestion(first.body)
+  return (
+    <div className={cn("rounded-lg border bg-card p-3", kind === "blocking" && "border-l-4 border-l-[color:var(--status-critical)]")}>
+      <div className="mb-2 flex flex-wrap items-center gap-2 text-xs">
+        <Person a={first.author} />
+        <span className="text-sm font-medium">{first.author?.login ?? "ghost"}</span>
+        <KindBadge kind={kind} />
+        {t.isOutdated && <Badge variant="outline" className="border-dashed font-normal">Outdated</Badge>}
+        {t.isResolved && <Badge variant="secondary" className="font-normal">Resolved</Badge>}
+        <span className="text-muted-foreground">{start && end && start !== end ? `L${start}–${end}` : end ? `L${end}` : ""} · {ago(first.createdAt)}</span>
+        <Button variant="ghost" size="xs" asChild className="ml-auto">
+          <a href={first.url} target="_blank" rel="noopener">Reply on GitHub <ExternalLink /></a>
+        </Button>
+      </div>
+      {showContext && <CodeContext context={context} target={before} end={end} lang={lang} />}
+      <Body body={first.body} before={before} start={start} lang={lang} />
+      {replies.length > 0 && (
+        <div className="mt-2 border-t pt-2">
+          <button onClick={() => setOpen(!open)} className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground">
+            {open ? <ChevronDown className="size-3" /> : <ChevronRight className="size-3" />}
+            {replies.length} repl{replies.length === 1 ? "y" : "ies"}
+            <span className="ml-1 inline-flex -space-x-1.5">{replies.slice(0, 4).map((r) => <Person key={r.id} a={r.author} size="size-4" />)}</span>
+            {!open && <span className="ml-1">· last by {replies[replies.length - 1].author?.login} {ago(replies[replies.length - 1].createdAt)}</span>}
+          </button>
+          {open && (
+            <div className="mt-2 space-y-3 pl-3">
+              {replies.map((r) => (
+                <div key={r.id} className="border-l-2 pl-3">
+                  <div className="mb-1 flex items-center gap-2 text-xs">
+                    <Person a={r.author} size="size-5" />
+                    <span className="font-medium">{r.author?.login ?? "ghost"}</span>
+                    <span className="text-muted-foreground">{ago(r.createdAt)}</span>
+                  </div>
+                  <Body body={r.body} before={before} start={start} lang={lang} />
+                </div>
+              ))}
+              {t.comments.totalCount > t.comments.nodes.length && (
+                <a href={first.url} target="_blank" rel="noopener" className="text-xs text-muted-foreground hover:underline">
+                  + {t.comments.totalCount - t.comments.nodes.length} more on GitHub
+                </a>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+
+/* ---------- per-PR stats ---------- */
+type Counts = Record<Kind | "all", number>
+const zero = (): Counts => ({ all: 0, blocking: 0, suggestion: 0, question: 0, comment: 0, nit: 0 })
+const latestOf = (pr: PullRequest) => Object.fromEntries(pr.reviewers.map((r) => [r.author.login, r.state])) as Record<string, ReviewState>
+
+function standingReviews(pr: PullRequest, fb: PrFeedback): Review[] {
+  const latest = latestOf(pr)
+  const seen = new Set<string>()
+  return [...fb.reviews].reverse().filter((r) => {
+    const login = r.author?.login
+    if (!login || seen.has(login) || r.state !== "CHANGES_REQUESTED" || latest[login] !== "CHANGES_REQUESTED" || !r.body.trim()) return false
+    seen.add(login)
+    return true
+  })
+}
+
+interface Visible { showResolved: boolean; showOutdated: boolean }
+function countsFor(pr: PullRequest, fb: PrFeedback | undefined, v: Visible): Counts {
+  const c = zero()
+  if (!fb) return c
+  const latest = latestOf(pr)
+  for (const t of fb.threads) {
+    if ((!v.showResolved && t.isResolved) || (!v.showOutdated && t.isOutdated)) continue
+    const k = classify(t, latest).kind
+    c[k]++; c.all++
+  }
+  return c
+}
+
+/* ---------- PR list (left) ---------- */
+function PrListItem({ pr, counts, standing, active, onClick }: { pr: PullRequest; counts: Counts; standing: boolean; active: boolean; onClick: () => void }) {
+  return (
+    <button
+      onClick={onClick}
+      className={cn(
+        "w-full rounded-lg border px-3 py-2.5 text-left transition-colors",
+        active ? "border-[color:var(--series-1)] bg-[color:var(--series-1)]/8" : "border-transparent hover:bg-muted/70",
+      )}
+    >
+      <div className="line-clamp-2 text-sm font-medium">{pr.title}</div>
+      <div className="mt-0.5 truncate text-xs text-muted-foreground">{pr.repository.nameWithOwner} #{pr.number}</div>
+      <div className="mt-2 flex flex-wrap items-center gap-1.5">
+        {(counts.blocking > 0 || standing) && (
+          <Badge variant="outline" className="gap-1 border-[color:var(--status-critical)]/40 font-normal">
+            <AlertOctagon className="size-3" style={{ color: "var(--status-critical)" }} />
+            {counts.blocking > 0 ? `${counts.blocking} blocking` : "Changes requested"}
+          </Badge>
+        )}
+        {counts.all > 0 && (
+          <Badge variant="outline" className="gap-1 font-normal">
+            <MessageSquareWarning className="size-3 text-muted-foreground" />{counts.all} thread{counts.all === 1 ? "" : "s"}
+          </Badge>
+        )}
+        {counts.suggestion > 0 && (
+          <Badge variant="outline" className="gap-1 font-normal">
+            <Sparkles className="size-3" style={{ color: "var(--series-1)" }} />{counts.suggestion}
+          </Badge>
+        )}
+        <span className="ml-auto inline-flex -space-x-1.5">
+          {pr.reviewers.slice(0, 4).map((r) => <Person key={r.author.login} a={r.author} size="size-5" />)}
+        </span>
+      </div>
+    </button>
+  )
+}
+
+/* ---------- PR detail (right) ---------- */
+function PrDetail({ pr, fb, filter, setFilter, vis, setVis, index, total, onPrev, onNext, onBack }: {
+  pr: PullRequest; fb: PrFeedback; filter: Kind | "all"; setFilter: (k: Kind | "all") => void
+  vis: Visible; setVis: (v: Visible) => void
+  index: number; total: number; onPrev: () => void; onNext: () => void; onBack: () => void
+}) {
+  const latest = useMemo(() => latestOf(pr), [pr])
+  const counts = useMemo(() => countsFor(pr, fb, vis), [pr, fb, vis])
+  const threads: Classified[] = useMemo(
+    () => fb.threads
+      .filter((t) => (vis.showResolved || !t.isResolved) && (vis.showOutdated || !t.isOutdated))
+      .map((t) => ({ t, kind: classify(t, latest).kind }))
+      .filter((c) => filter === "all" || c.kind === filter)
+      .sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind)),
+    [fb, latest, filter, vis],
+  )
+  const summaries = filter === "all" || filter === "blocking" ? standingReviews(pr, fb) : []
+  const byFile = new Map<string, Classified[]>()
+  for (const c of threads) byFile.set(c.t.path, [...(byFile.get(c.t.path) ?? []), c])
+
+  return (
+    <Card className="min-w-0">
+      <CardHeader className="border-b">
+        <div className="mb-1 flex items-center gap-1 text-xs text-muted-foreground">
+          <Button variant="ghost" size="xs" className="-ml-2 lg:hidden" onClick={onBack}><ChevronLeft />All PRs</Button>
+          <span className="tabular-nums">PR {index + 1} of {total}</span>
+          <span className="ml-auto inline-flex items-center gap-1">
+            <Tooltip><TooltipTrigger asChild><Button variant="outline" size="icon-xs" onClick={onPrev} disabled={index === 0} aria-label="Previous PR"><ChevronLeft /></Button></TooltipTrigger><TooltipContent>Previous (K)</TooltipContent></Tooltip>
+            <Tooltip><TooltipTrigger asChild><Button variant="outline" size="icon-xs" onClick={onNext} disabled={index === total - 1} aria-label="Next PR"><ChevronRight /></Button></TooltipTrigger><TooltipContent>Next (J)</TooltipContent></Tooltip>
+          </span>
+        </div>
+        <CardTitle className="text-lg leading-snug">
+          <a href={pr.url} target="_blank" rel="noopener" className="hover:underline">{pr.title}</a>
+        </CardTitle>
+        <CardDescription className="space-y-3">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <GitPullRequest className="size-3.5" />
+            <span>{pr.repository.nameWithOwner} #{pr.number}</span>
+            <span>· updated {ago(pr.updatedAt)}</span>
+            <span className="tabular-nums">· <span className="text-[color:var(--status-good)]">+{pr.additions}</span> <span className="text-[color:var(--status-critical)]">−{pr.deletions}</span> in {pr.changedFiles} files</span>
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {pr.isDraft && <Badge variant="outline" className="border-dashed font-normal">Draft</Badge>}
+            <CheckBadge state={pr.checks} />
+            <ReviewBadge decision={pr.reviewDecision} />
+            {pr.mergeable === "CONFLICTING" && (
+              <Badge variant="outline" className="gap-1 font-normal"><AlertOctagon className="size-3" style={{ color: "var(--status-critical)" }} />Conflicts</Badge>
+            )}
+          </div>
+          {pr.reviewers.length > 0 && (
+            <div className="flex flex-wrap gap-2">
+              {pr.reviewers.map((r) => {
+                const s = STATE_LABEL[r.state]
+                return (
+                  <span key={r.author.login} className="inline-flex items-center gap-1.5 rounded-full border py-0.5 pr-2.5 pl-0.5 text-xs text-foreground">
+                    <Person a={r.author} size="size-5" />
+                    {r.author.login}
+                    {s && <><s.icon className="size-3" style={{ color: s.color }} /><span className="text-muted-foreground">{s.label}</span></>}
+                  </span>
+                )
+              })}
+            </div>
+          )}
+        </CardDescription>
+        <CardAction className="flex gap-1.5">
+          <Button variant="outline" size="sm" asChild><a href={pr.url + "/files"} target="_blank" rel="noopener">Files <ExternalLink /></a></Button>
+          <Button size="sm" asChild><a href={pr.url} target="_blank" rel="noopener">Open PR <ExternalLink /></a></Button>
+        </CardAction>
+      </CardHeader>
+
+      <div className="flex flex-wrap items-center gap-1 border-b px-4 py-2">
+        {(["all", ...ORDER] as const).filter((k) => k === "all" || counts[k] > 0 || filter === k).map((k) => (
+          <Button key={k} size="sm" variant={filter === k ? "secondary" : "ghost"} onClick={() => setFilter(k)} className="gap-1.5">
+            {k !== "all" && (() => { const I = KIND[k].icon; return <I style={{ color: KIND[k].color }} /> })()}
+            {k === "all" ? "All" : KIND[k].label}
+            <span className="text-muted-foreground tabular-nums">{counts[k]}</span>
+          </Button>
+        ))}
+        <div className="ml-auto flex items-center gap-4 text-sm">
+          <div className="flex items-center gap-2">
+            <Checkbox id="fo" checked={vis.showOutdated} onCheckedChange={(v) => setVis({ ...vis, showOutdated: v === true })} />
+            <Label htmlFor="fo" className="font-normal">Outdated</Label>
+          </div>
+          <div className="flex items-center gap-2">
+            <Checkbox id="fr" checked={vis.showResolved} onCheckedChange={(v) => setVis({ ...vis, showResolved: v === true })} />
+            <Label htmlFor="fr" className="font-normal">Resolved</Label>
+          </div>
+        </div>
+      </div>
+
+      <CardContent className="space-y-5">
+        {summaries.map((r) => (
+          <div key={r.id} className="rounded-lg border border-l-4 border-l-[color:var(--status-critical)] p-3">
+            <div className="mb-2 flex flex-wrap items-center gap-2 text-xs">
+              <Person a={r.author} />
+              <span className="text-sm font-medium">{r.author?.login}</span>
+              <Badge variant="outline" className="gap-1 font-normal">
+                <AlertOctagon className="size-3" style={{ color: "var(--status-critical)" }} />Requested changes
+              </Badge>
+              <span className="text-muted-foreground">{ago(r.submittedAt)}</span>
+              <Button variant="ghost" size="xs" asChild className="ml-auto">
+                <a href={r.url} target="_blank" rel="noopener">Open <ExternalLink /></a>
+              </Button>
+            </div>
+            <Body body={r.body} before={[]} start={null} lang={null} />
+          </div>
+        ))}
+        {[...byFile.entries()].map(([path, list]) => (
+          <div key={path} className="space-y-2">
+            <div className="flex items-center gap-2 font-mono text-xs text-muted-foreground">
+              <FileCode2 className="size-3.5" />
+              <span className="truncate">{path}</span>
+              <span>· {list.length}</span>
+            </div>
+            {list.map((c) => <Thread key={c.t.id} t={c.t} kind={c.kind} />)}
+          </div>
+        ))}
+        {!summaries.length && !threads.length && (
+          <Empty>{filter === "all" ? "No open review threads on this PR" : `No ${KIND[filter].label.toLowerCase()} threads on this PR`}</Empty>
+        )}
+      </CardContent>
+    </Card>
+  )
+}
+
+interface Classified { t: ReviewThread; kind: Kind }
+
+/* ---------- tab ---------- */
+export function FeedbackTab({ prs, token, loadedAt, selectedId, onSelect }: {
+  prs: PullRequest[]; token: string; loadedAt: Date; selectedId: string | null; onSelect: (id: string | null) => void
+}) {
+  const [data, setData] = useState<Record<string, PrFeedback> | null>(null)
+  const [error, setError] = useState<Error | null>(null)
+  const [filter, setFilter] = useState<Kind | "all">("all")
+  const [vis, setVis] = useState<Visible>({ showResolved: false, showOutdated: true })
+  const [mobileDetail, setMobileDetail] = useState(!!selectedId)
+
+  const targets = useMemo(
+    () => prs.filter((p) => p.unresolvedThreads > 0 || p.reviewers.some((r) => r.state === "CHANGES_REQUESTED") || vis.showResolved || p.id === selectedId),
+    [prs, vis.showResolved, selectedId],
+  )
+  const ids = targets.map((p) => p.id).join(",")
+
+  useEffect(() => {
+    if (!ids) { setData({}); return }
+    let live = true
+    setError(null)
+    fetchFeedback(token, ids.split(",")).then((d) => live && setData(d), (e) => live && setError(e))
+    return () => { live = false }
+  }, [ids, token, loadedAt])
+
+  const stats = useMemo(() => {
+    const m: Record<string, { counts: Counts; standing: boolean; score: number }> = {}
+    for (const pr of targets) {
+      const fb = data?.[pr.id]
+      const counts = countsFor(pr, fb, vis)
+      const standing = fb ? standingReviews(pr, fb).length > 0 || pr.reviewers.some((r) => r.state === "CHANGES_REQUESTED") : false
+      m[pr.id] = { counts, standing, score: (counts.blocking + (standing ? 1 : 0)) * 1000 + counts.all }
+    }
+    return m
+  }, [targets, data, vis])
+
+  const ranked = useMemo(() => [...targets].sort((a, b) => (stats[b.id]?.score ?? 0) - (stats[a.id]?.score ?? 0)), [targets, stats])
+  const total = useMemo(() => ranked.reduce((a, p) => a + (stats[p.id]?.counts.all ?? 0), 0), [ranked, stats])
+  const blockingTotal = useMemo(() => ranked.reduce((a, p) => a + (stats[p.id]?.counts.blocking ?? 0), 0), [ranked, stats])
+
+  const current = ranked.find((p) => p.id === selectedId) ?? ranked[0]
+  const idx = current ? ranked.indexOf(current) : -1
+  const go = (i: number) => { const p = ranked[i]; if (p) { onSelect(p.id); setFilter("all"); setMobileDetail(true); window.scrollTo({ top: 0, behavior: "smooth" }) } }
+
+  useEffect(() => {
+    const h = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.target instanceof HTMLInputElement) return
+      if (e.key === "j") go(idx + 1)
+      if (e.key === "k") go(idx - 1)
+    }
+    window.addEventListener("keydown", h)
+    return () => window.removeEventListener("keydown", h)
+  })
+
+  if (error) return <SectionError error={error} />
+  if (data && !ranked.length) return <Card><CardContent><Empty>No unresolved review feedback on your open PRs 🎉</Empty></CardContent></Card>
+
+  return (
+    <div className="grid items-start gap-6 lg:grid-cols-[340px_minmax(0,1fr)]">
+      <Card size="sm" className={cn("lg:sticky lg:top-20 lg:max-h-[calc(100svh-6rem)]", mobileDetail && "hidden lg:flex")}>
+        <CardHeader>
+          <CardTitle>Your PRs with feedback</CardTitle>
+          <CardDescription>
+            {data ? <>{total} thread{total === 1 ? "" : "s"} on {ranked.length} PR{ranked.length === 1 ? "" : "s"}{blockingTotal ? <> · <span className="text-[color:var(--status-critical)]">{blockingTotal} blocking</span></> : null}</> : "Loading…"}
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="-mx-1 space-y-1 overflow-y-auto px-2">
+          {!data
+            ? Array.from({ length: 3 }).map((_, i) => <Skeleton key={i} className="h-20 rounded-lg" />)
+            : ranked.map((pr) => (
+              <PrListItem key={pr.id} pr={pr} counts={stats[pr.id].counts} standing={stats[pr.id].standing} active={pr.id === current?.id}
+                onClick={() => go(ranked.indexOf(pr))} />
+            ))}
+        </CardContent>
+      </Card>
+
+      <div className={cn(!mobileDetail && "hidden lg:block")}>
+        {!data || !current ? (
+          <Card><CardContent className="space-y-4">
+            <div className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" />Fetching review threads…</div>
+            <Skeleton className="h-40 rounded-xl" /><Skeleton className="h-40 rounded-xl" />
+          </CardContent></Card>
+        ) : data[current.id] ? (
+          <PrDetail pr={current} fb={data[current.id]} filter={filter} setFilter={setFilter} vis={vis} setVis={setVis}
+            index={idx} total={ranked.length} onPrev={() => go(idx - 1)} onNext={() => go(idx + 1)} onBack={() => setMobileDetail(false)} />
+        ) : (
+          <Card><CardContent><Empty>Couldn’t load feedback for this PR</Empty></CardContent></Card>
+        )}
+      </div>
+    </div>
+  )
+}
