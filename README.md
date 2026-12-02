@@ -2,6 +2,8 @@
 
 A one-page dashboard for your GitHub work: what needs your review, how your PRs are doing, the feedback you still have to address, and why a PR has conflicts, without clicking through GitHub.
 
+**Use it now: [usegitboard.vercel.app](https://usegitboard.vercel.app)**. Paste a GitHub token and go; nothing to install. You can also install it as an app from there.
+
 It runs entirely in your browser. There is no backend, no account and no tracking; your token is only sent to `api.github.com`. See [Privacy](#privacy).
 
 Built with React, TypeScript, Vite, Tailwind CSS v4 and shadcn/ui.
@@ -62,7 +64,7 @@ Open the built app over `http(s)://`. Opening `dist/index.html` straight from di
 - **No referrer**, no framing, no camera/mic/location.
 - **No caching for `index.html` and `sw.js`**, so updates show up right away.
 
-Push the repo to GitHub, then on vercel.com: **Add New → Project → Import** the repo → **Deploy**. Every push to `main` redeploys. Or from the terminal: `npx vercel` (preview) and `npx vercel --prod`.
+Push the repo to GitHub, then on vercel.com: **Add New → Project → Import** the repo → **Deploy**. Every push to `main` redeploys. The live site, [usegitboard.vercel.app](https://usegitboard.vercel.app), deploys from this repo's `main`. Or from the terminal: `npx vercel` (preview) and `npx vercel --prod`.
 
 Leave Vercel Web Analytics and Speed Insights **off**: the privacy page promises no analytics.
 
