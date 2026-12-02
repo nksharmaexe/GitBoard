@@ -538,7 +538,7 @@ function Body({ data, token, setData, tab, setTab, fbPr, navigate, nav }: {
           </CardHeader>
           <CardContent>
             {!data.contributions.ok ? <SectionError error={data.contributions.error} /> : (
-              <div className="grid gap-6 xl:grid-cols-[auto_1fr]">
+              <div className="grid grid-cols-1 gap-6 xl:grid-cols-[auto_minmax(0,1fr)]">
                 <Heatmap data={data.contributions.data} />
                 <ContribStats c={data.contributions.data} />
               </div>

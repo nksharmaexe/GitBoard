@@ -32,7 +32,7 @@ export function Heatmap({ data }: { data: Contributions }) {
   })
 
   return (
-    <div className="relative">
+    <div className="relative min-w-0">
       <div ref={scroller} className="overflow-x-auto pb-1">
         <svg width={W} height={H} role="img" aria-label={`${data.total} contributions in the last year`} className="block">
           {months.map((m) => (
