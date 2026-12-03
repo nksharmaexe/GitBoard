@@ -1,10 +1,18 @@
-# GitBoard
+<p align="center">
+  <a href="https://usegitboard.vercel.app"><img src="design/logo/gitboard-logo.svg" width="96" height="96" alt="GitBoard logo"></a>
+</p>
 
-A one-page dashboard for your GitHub work: what needs your review, how your PRs are doing, the feedback you still have to address, and why a PR has conflicts, without clicking through GitHub.
+<h1 align="center">GitBoard</h1>
+
+<p align="center">A one-page dashboard for your GitHub work: what needs your review, how your PRs are doing, the feedback you still have to address, and why a PR has conflicts, without clicking through GitHub.</p>
 
 **Use it now: [usegitboard.vercel.app](https://usegitboard.vercel.app)**. Paste a GitHub token and go; nothing to install. You can also install it as an app from there.
 
 It runs entirely in your browser. There is no backend, no account and no tracking; your token is only sent to `api.github.com`. See [Privacy](#privacy).
+
+[![GitBoard demo: overview, review feedback, reply & resolve, merge conflicts](docs/demo-poster.jpg)](https://usegitboard.vercel.app/demo.mp4)
+
+▶ **[Watch the 70-second demo](https://usegitboard.vercel.app/demo.mp4)**: sign in, the overview, review feedback, reply & resolve, merge conflicts, hiding a PR, dark mode. Every person, repo and PR in it is made up.
 
 Built with React, TypeScript, Vite, Tailwind CSS v4 and shadcn/ui.
 
@@ -98,12 +106,25 @@ If you change what the app stores or which servers it contacts, update `src/comp
 - Comment markdown is rendered without raw HTML, and highlighted code is escaped, so a malicious comment can't run scripts.
 - Every npm dependency runs inside the page. Keep them few and run `npm audit` now and then.
 
+## Recording the demo video
+
+The video is recorded from a real build with a fake GitHub API, so it never shows real data:
+
+1. `npm run build`, then make a copy of `dist/index.html` with `demo/demo-mock.js` pasted into a `<script>` at the top of `<head>`, and serve that folder on localhost.
+2. `node demo/record.mjs http://127.0.0.1:<port>/index.html /tmp/frames` drives headless Chrome (at 2× pixel density, 2560×1600) through the tour (cursor, captions, end card) and saves the frames.
+3. `ffmpeg -f concat -safe 0 -i /tmp/frames/list.txt -vf "fps=30,scale=1920:1200:flags=lanczos,format=yuv420p" -c:v libx264 -preset slow -crf 20 -movflags +faststart public/demo.mp4`
+
+If the UI changes, update the button texts the tour looks for in `record.mjs`.
+
 ## Project layout
 
 ```
 index.html                 page shell, theme bootstrap, app/manifest links
 vercel.json                Vercel build settings + security headers
+docs/demo-poster.jpg       README preview image for the demo video
+demo/                      fake GitHub data + recorder script for the demo video
 public/
+  demo.mp4                 the demo video (served at /demo.mp4)
   manifest.webmanifest     app name, colours, icons, shortcuts (installable app)
   sw.js                    service worker: offline cache of the app's own files only
   icon-*.png, favicon.*   app icons (source artwork in design/logo/)
