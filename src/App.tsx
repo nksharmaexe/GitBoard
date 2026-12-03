@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react"
 import {
-  Bell, BookMarked, Check, Download, ShieldCheck, CircleDot, Eye, GitMerge, Lock, GitPullRequest, LayoutDashboard, LogOut, Menu, Moon, RefreshCw, Sun, Timer, Flame, MessageSquareWarning, ExternalLink, Activity as ActivityIcon,
+  Bell, BookMarked, Check, Download, ShieldCheck, CircleDot, Eye, EyeOff, GitMerge, Lock, GitPullRequest, LayoutDashboard, LogOut, Menu, Moon, RefreshCw, Sun, Timer, Flame, MessageSquareWarning, ExternalLink, Activity as ActivityIcon,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
@@ -26,6 +26,7 @@ import { ConflictsView } from "@/components/dash/conflicts"
 import { useInstall } from "@/lib/install"
 import { Logo } from "@/components/logo"
 import { PrivacyPage } from "@/components/dash/privacy"
+import { useHidden } from "@/lib/hidden"
 
 /* ---------- theme ---------- */
 function useTheme() {
@@ -139,7 +140,7 @@ export default function App() {
   // "r" to refresh
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
-      if (e.key === "r" && !e.metaKey && !e.ctrlKey && !(e.target instanceof HTMLInputElement) && token && !loading) load(token)
+      if (e.key === "r" && !e.metaKey && !e.ctrlKey && !(e.target instanceof HTMLInputElement) && !(e.target instanceof HTMLTextAreaElement) && token && !loading) load(token)
     }
     window.addEventListener("keydown", h)
     return () => window.removeEventListener("keydown", h)
@@ -317,36 +318,36 @@ function MobileMenu(props: {
       <DropdownMenuTrigger asChild>
         <Button variant="ghost" size="icon" className="md:hidden" aria-label="Open menu"><Menu className="size-5" /></Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" sideOffset={8} className="w-[min(20rem,calc(100vw-1.5rem))] p-0">
+      <DropdownMenuContent align="end" sideOffset={8} className="w-[min(15rem,calc(100vw-1.5rem))] max-h-[calc(100svh-5rem)] overflow-y-auto p-0">
         {u && (
-          <div className="flex items-center gap-3 border-b px-4 py-3">
-            <Avatar className="size-10"><AvatarImage src={u.avatar_url} /><AvatarFallback>{u.login.slice(0, 2)}</AvatarFallback></Avatar>
+          <div className="flex items-center gap-2.5 border-b px-3 py-2.5">
+            <Avatar className="size-8"><AvatarImage src={u.avatar_url} /><AvatarFallback>{u.login.slice(0, 2)}</AvatarFallback></Avatar>
             <div className="min-w-0 leading-tight">
-              <div className="truncate text-base font-semibold">{u.name || u.login}</div>
-              <div className="truncate text-sm text-muted-foreground">@{u.login}{u.company ? ` · ${u.company}` : ""}</div>
+              <div className="truncate text-sm font-semibold">{u.name || u.login}</div>
+              <div className="truncate text-xs text-muted-foreground">@{u.login}{u.company ? ` · ${u.company}` : ""}</div>
             </div>
           </div>
         )}
-        <div className="p-1.5">
+        <div className="p-1">
           {props.nav.map((n) => (
-            <DropdownMenuItem key={n.id} onSelect={() => props.onTab(n.id)} className="gap-3 px-3 py-2.5 text-[15px]">
-              <n.icon className="size-5 text-muted-foreground" />
+            <DropdownMenuItem key={n.id} onSelect={() => props.onTab(n.id)} className="gap-2.5 px-2.5 py-1.5 text-sm">
+              <n.icon className="size-4 text-muted-foreground" />
               <span>{n.label}</span>
-              {!!n.count && <Badge className="h-5 px-1.5 text-[11px]">{n.count}</Badge>}
-              {props.tab === n.id && <Check className="ml-auto size-5" style={{ color: "var(--status-good)" }} />}
+              {!!n.count && <Badge className="h-4.5 px-1.5 text-[10px]">{n.count}</Badge>}
+              {props.tab === n.id && <Check className="ml-auto size-4" style={{ color: "var(--status-good)" }} />}
             </DropdownMenuItem>
           ))}
         </div>
         <DropdownMenuSeparator className="m-0" />
-        <div className="p-1.5">
-          <DropdownMenuItem onSelect={(e) => { e.preventDefault(); props.onRefresh() }} disabled={props.loading} className="gap-3 px-3 py-2.5 text-[15px]">
-            <RefreshCw className={`size-5 text-muted-foreground ${props.loading ? "animate-spin" : ""}`} />
+        <div className="p-1">
+          <DropdownMenuItem onSelect={(e) => { e.preventDefault(); props.onRefresh() }} disabled={props.loading} className="gap-2.5 px-2.5 py-1.5 text-sm">
+            <RefreshCw className={`size-4 text-muted-foreground ${props.loading ? "animate-spin" : ""}`} />
             Refresh
             {props.data && <span className="ml-auto text-xs text-muted-foreground">{props.data.loadedAt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>}
           </DropdownMenuItem>
           <DropdownMenuSub>
-            <DropdownMenuSubTrigger className="gap-3 px-3 py-2.5 text-[15px]">
-              <Timer className="size-5 text-muted-foreground" />
+            <DropdownMenuSubTrigger className="gap-2.5 px-2.5 py-1.5 text-sm">
+              <Timer className="size-4 text-muted-foreground" />
               Auto refresh
               <span className="ml-auto text-xs text-muted-foreground">{props.auto === "0" ? "Off" : `${props.auto} min`}</span>
             </DropdownMenuSubTrigger>
@@ -359,20 +360,20 @@ function MobileMenu(props: {
               </DropdownMenuRadioGroup>
             </DropdownMenuSubContent>
           </DropdownMenuSub>
-          {rate && <div className="px-3 pt-1 pb-1.5 text-xs text-muted-foreground">API {rate.remaining}/{rate.limit} left this hour</div>}
+          {rate && <div className="px-2.5 pt-0.5 pb-1 text-[11px] text-muted-foreground">API {rate.remaining}/{rate.limit} left this hour</div>}
         </div>
         <DropdownMenuSeparator className="m-0" />
-        <div className="p-1.5">
-          <DropdownMenuItem onSelect={() => props.onTab("privacy")} className="gap-3 px-3 py-2.5 text-[15px]">
-            <ShieldCheck className="size-5 text-muted-foreground" />Privacy
+        <div className="p-1">
+          <DropdownMenuItem onSelect={() => props.onTab("privacy")} className="gap-2.5 px-2.5 py-1.5 text-sm">
+            <ShieldCheck className="size-4 text-muted-foreground" />Privacy
           </DropdownMenuItem>
           {canInstall && (
-            <DropdownMenuItem onSelect={install} className="gap-3 px-3 py-2.5 text-[15px]">
-              <Download className="size-5 text-muted-foreground" />Install app
+            <DropdownMenuItem onSelect={install} className="gap-2.5 px-2.5 py-1.5 text-sm">
+              <Download className="size-4 text-muted-foreground" />Install app
             </DropdownMenuItem>
           )}
-          <DropdownMenuItem onSelect={props.onSignOut} className="gap-3 px-3 py-2.5 text-[15px]">
-            <LogOut className="size-5 text-muted-foreground" />Sign out
+          <DropdownMenuItem onSelect={props.onSignOut} className="gap-2.5 px-2.5 py-1.5 text-sm">
+            <LogOut className="size-4 text-muted-foreground" />Sign out
           </DropdownMenuItem>
         </div>
       </DropdownMenuContent>
@@ -434,12 +435,18 @@ function Body({ data, token, setData, tab, setTab, fbPr, navigate, nav }: {
   const myPrs = data.myPrs.ok ? data.myPrs.data.items : []
   const unresolvedN = myPrs.reduce((a, p) => a + p.unresolvedThreads, 0)
 
-  const needsAttention = useMemo(() => {
+  const hidden = useHidden()
+  const [showHidden, setShowHidden] = useState(false)
+  // forget hides for PRs that closed or changed (only when we have the full list of open PRs)
+  useEffect(() => { if (data.myPrs.ok && data.myPrs.data.items.length >= data.myPrs.data.total) hidden.prune(data.myPrs.data.items) }, [data.myPrs]) // eslint-disable-line react-hooks/exhaustive-deps
+  const attentionAll = useMemo(() => {
     if (!data.myPrs.ok) return []
     return data.myPrs.data.items.filter(
       (p) => !p.isDraft && (p.unresolvedThreads > 0 || p.checks === "FAILURE" || p.checks === "ERROR" || p.reviewDecision === "CHANGES_REQUESTED" || p.mergeable === "CONFLICTING"),
     )
   }, [data.myPrs])
+  const needsAttention = attentionAll.filter((p) => !hidden.isHidden(p))
+  const hiddenPrs = attentionAll.filter((p) => hidden.isHidden(p))
   const readyToMerge = useMemo(
     () => (data.myPrs.ok ? data.myPrs.data.items.filter((p) => !p.isDraft && p.reviewDecision === "APPROVED" && p.checks !== "FAILURE" && p.mergeable !== "CONFLICTING") : []),
     [data.myPrs],
@@ -525,8 +532,20 @@ function Body({ data, token, setData, tab, setTab, fbPr, navigate, nav }: {
             </CardHeader>
             <CardContent>
               {!data.myPrs.ok ? <SectionError error={data.myPrs.error} /> :
-                needsAttention.length ? <ul>{needsAttention.slice(0, 5).map((p) => <PrRow key={p.id} pr={p} onOpenFeedback={openFeedback} onOpenConflicts={openConflicts} />)}</ul> :
-                <Empty>{readyToMerge.length ? `All clear — ${readyToMerge.length} PR${readyToMerge.length > 1 ? "s" : ""} ready to merge` : "All clear"}</Empty>}
+                <>
+                  {needsAttention.length ? <ul>{needsAttention.slice(0, 5).map((p) => <PrRow key={p.id} pr={p} onOpenFeedback={openFeedback} onOpenConflicts={openConflicts} onHide={hidden.hide} />)}</ul> :
+                    <Empty>{readyToMerge.length ? `All clear — ${readyToMerge.length} PR${readyToMerge.length > 1 ? "s" : ""} ready to merge` : "All clear"}</Empty>}
+                  {hiddenPrs.length > 0 && (
+                    <div className="mt-2 border-t pt-2">
+                      <button onClick={() => setShowHidden(!showHidden)} className="inline-flex items-center gap-1.5 px-2 text-xs text-muted-foreground hover:text-foreground">
+                        <EyeOff className="size-3.5" />{hiddenPrs.length} hidden · {showHidden ? "hide them" : "show"}
+                      </button>
+                      {showHidden && (
+                        <ul className="mt-1">{hiddenPrs.map((p) => <PrRow key={p.id} pr={p} hiddenMode={hidden.modeOf(p)} onUnhide={(pr) => hidden.unhide(pr.id)} />)}</ul>
+                      )}
+                    </div>
+                  )}
+                </>}
             </CardContent>
           </Card>
         </div>

@@ -1,4 +1,7 @@
-import { AlertCircle, CheckCircle2, CircleDashed, CircleDot, GitPullRequest, GitPullRequestDraft, MessageSquare, XCircle, Clock, GitMerge, Inbox, MessageSquareWarning } from "lucide-react"
+import { AlertCircle, CheckCircle2, CircleDashed, CircleDot, GitPullRequest, GitPullRequestDraft, MessageSquare, XCircle, Clock, GitMerge, Inbox, MessageSquareWarning, EyeOff, Eye } from "lucide-react"
+import { Button } from "@/components/ui/button"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
+import { HIDE_LABEL, type HideMode } from "@/lib/hidden"
 import { Badge } from "@/components/ui/badge"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
@@ -52,12 +55,14 @@ function Who({ author }: { author: { login: string; avatarUrl: string } | null }
   )
 }
 
-export function PrRow({ pr, showAuthor = false, onOpenFeedback, onOpenConflicts }: {
+export function PrRow({ pr, showAuthor = false, onOpenFeedback, onOpenConflicts, onHide, hiddenMode, onUnhide }: {
   pr: PullRequest; showAuthor?: boolean; onOpenFeedback?: (id: string) => void; onOpenConflicts?: (pr: PullRequest) => void
+  /** "Hide" menu (needs-attention list only); hiddenMode set = this row is shown while hidden */
+  onHide?: (pr: PullRequest, mode: HideMode) => void; hiddenMode?: HideMode | null; onUnhide?: (pr: PullRequest) => void
 }) {
   const Icon = pr.mergedAt ? GitMerge : pr.isDraft ? GitPullRequestDraft : GitPullRequest
   return (
-    <li className="group flex gap-3 rounded-lg px-2 py-2.5 hover:bg-muted/60">
+    <li className={`group flex gap-3 rounded-lg px-2 py-2.5 hover:bg-muted/60 ${hiddenMode ? "opacity-60" : ""}`}>
       <Icon className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
       <div className="min-w-0 flex-1 space-y-1.5">
         <a href={pr.url} target="_blank" rel="noopener" className="block truncate font-medium hover:underline" title={pr.title}>
@@ -105,9 +110,34 @@ export function PrRow({ pr, showAuthor = false, onOpenFeedback, onOpenConflicts 
               )
             )}
             {pr.labels.map((l) => <LabelChip key={l.name} label={l} />)}
+            {hiddenMode && <Badge variant="secondary" className="gap-1 font-normal"><EyeOff className="size-3" />Hidden · {HIDE_LABEL[hiddenMode].toLowerCase()}</Badge>}
           </div>
         )}
       </div>
+      {hiddenMode && onUnhide ? (
+        <Button variant="ghost" size="xs" className="shrink-0 self-start" onClick={() => onUnhide(pr)}><Eye />Unhide</Button>
+      ) : onHide && (
+        <DropdownMenu>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <DropdownMenuTrigger asChild>
+                <Button variant="ghost" size="icon-xs" aria-label="Hide this PR"
+                  className="shrink-0 self-start text-muted-foreground md:opacity-0 md:group-hover:opacity-100 md:focus-visible:opacity-100 md:data-[state=open]:opacity-100">
+                  <EyeOff />
+                </Button>
+              </DropdownMenuTrigger>
+            </TooltipTrigger>
+            <TooltipContent>Hide from this list</TooltipContent>
+          </Tooltip>
+          <DropdownMenuContent align="end" className="w-52">
+            <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Hide from “needing attention”</DropdownMenuLabel>
+            <DropdownMenuSeparator />
+            {(Object.keys(HIDE_LABEL) as HideMode[]).map((m) => (
+              <DropdownMenuItem key={m} onSelect={() => onHide(pr, m)}>{HIDE_LABEL[m]}</DropdownMenuItem>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
     </li>
   )
 }

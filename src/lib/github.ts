@@ -277,6 +277,7 @@ export interface ReviewThread {
   id: string; isResolved: boolean; isOutdated: boolean; path: string
   line: number | null; startLine: number | null; originalLine: number | null; originalStartLine: number | null
   diffSide: "LEFT" | "RIGHT"
+  viewerCanReply?: boolean; viewerCanResolve?: boolean; viewerCanUnresolve?: boolean
   comments: { totalCount: number; nodes: ThreadComment[] }
 }
 export interface Review {
@@ -285,6 +286,12 @@ export interface Review {
 }
 export interface PrFeedback { id: string; reviews: Review[]; threads: ReviewThread[] }
 
+const COMMENT_FIELDS = `
+fragment C on PullRequestReviewComment {
+  id body url createdAt diffHunk author { login avatarUrl }
+  pullRequestReview { state author { login } }
+}`
+
 const FEEDBACK_QUERY = `
 query($ids: [ID!]!) {
   nodes(ids: $ids) { ... on PullRequest {
@@ -292,13 +299,12 @@ query($ids: [ID!]!) {
     reviews(last: 40) { nodes { id state body url submittedAt author { login avatarUrl } } }
     reviewThreads(first: 100) { nodes {
       id isResolved isOutdated path line startLine originalLine originalStartLine diffSide
-      comments(first: 30) { totalCount nodes {
-        id body url createdAt diffHunk author { login avatarUrl }
-        pullRequestReview { state author { login } }
-      } }
+      viewerCanReply viewerCanResolve viewerCanUnresolve
+      comments(first: 30) { totalCount nodes { ...C } }
     } }
   } }
-}`
+}
+${COMMENT_FIELDS}`
 
 export async function fetchFeedback(token: string, ids: string[]): Promise<Record<string, PrFeedback>> {
   const out: Record<string, PrFeedback> = {}
@@ -316,6 +322,33 @@ export async function fetchFeedback(token: string, ids: string[]): Promise<Recor
     }
   }))
   return out
+}
+
+/* ---------- writes: reply / resolve (only when the user clicks) ---------- */
+/** Like graphql(), but any error fails the call: a half-done write must not look like success. */
+async function mutate<T>(token: string, query: string, variables: Record<string, unknown>): Promise<T> {
+  const { data } = await request<{ data: T; errors?: { message: string }[] }>(token, "/graphql", {
+    method: "POST",
+    body: JSON.stringify({ query, variables }),
+  })
+  if (data.errors?.length) throw new GhError(400, data.errors[0].message)
+  return data.data
+}
+
+export async function replyToThread(token: string, threadId: string, body: string): Promise<ThreadComment> {
+  const d = await mutate<{ addPullRequestReviewThreadReply: { comment: ThreadComment } }>(token, `
+mutation($id: ID!, $body: String!) {
+  addPullRequestReviewThreadReply(input: { pullRequestReviewThreadId: $id, body: $body }) { comment { ...C } }
+}
+${COMMENT_FIELDS}`, { id: threadId, body })
+  return d.addPullRequestReviewThreadReply.comment
+}
+
+export async function setThreadResolved(token: string, threadId: string, resolved: boolean): Promise<boolean> {
+  const field = resolved ? "resolveReviewThread" : "unresolveReviewThread"
+  const d = await mutate<Record<string, { thread: { isResolved: boolean } }>>(token, `
+mutation($id: ID!) { ${field}(input: { threadId: $id }) { thread { id isResolved } } }`, { id: threadId })
+  return d[field].thread.isResolved
 }
 
 /* ---------- merge conflicts ---------- */

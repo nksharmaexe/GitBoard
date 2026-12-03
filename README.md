@@ -11,9 +11,11 @@ Built with React, TypeScript, Vite, Tailwind CSS v4 and shadcn/ui.
 ## Features
 
 - **Overview:** stat tiles, PRs waiting on your review, your PRs that need attention, contribution heatmap, unread notifications, languages.
+  - Hide a PR you don't care about from "needing attention": **until something changes** (it comes back when the PR is updated), **for a week**, or **always**. Hidden PRs are one click away under "N hidden · show".
 - **Review feedback:** every unresolved review thread on your PRs, one PR at a time.
   - Each comment is tagged **Blocking**, **Suggested change**, **Question**, **Comment** or **Nit**.
   - Suggested changes are shown as diffs, with syntax highlighting.
+  - **Reply, Resolve, or Reply & resolve** right there, with markdown preview and quick replies. A thread you resolve stays (dimmed, with **Unresolve**) until you refresh, so a misclick is easy to undo.
   - Comments, reviews and whole files can be collapsed, or use **Collapse all**.
 - **Merge conflicts:** click **Conflicts · view** on any PR to see which files clash with the base branch, both sides' changes next to each other, who changed them, and the git commands to fix it.
 - **Pull requests / Issues / Inbox / Repositories / Activity:** CI and review badges, a notification inbox with mark-as-read, a sortable repo table, and an activity timeline.
@@ -37,13 +39,13 @@ GitHub → Settings → Developer settings → Personal access tokens → **Toke
 
 | Scope | Needed for |
 |---|---|
-| `repo` | private repos, PRs, reviews, CI status |
+| `repo` | private repos, PRs, reviews, CI status, replying to and resolving review threads |
 | `notifications` | the Inbox tab |
 | `read:org` | PRs and repos in your organisations |
 
 - Give the token an **expiry date**.
 - If your org uses SAML single sign-on, click **Configure SSO → Authorize** next to the token on GitHub.
-- Fine-grained tokens also work, but GitHub doesn't let them read notifications.
+- Fine-grained tokens also work, but GitHub doesn't let them read notifications. To reply and resolve, give them **Pull requests: Read and write**.
 
 ## Build
 
@@ -82,10 +84,10 @@ It then opens in its own window. `sw.js` caches only the app's own files so it s
 
 The full policy is in the app: click **Privacy** in the footer, in the ☰ menu, or on the sign-in screen. You can also go to `#privacy` directly. In short:
 
-- **Stored in your browser:** only `ghqv_token` (your token), `ghqv_theme`, `ghqv_auto`, and the `ghqv-shell-v2` offline cache of the app's own files. Without "Remember on this computer", the token is kept only until you close the tab.
+- **Stored in your browser:** only `ghqv_token` (your token), `ghqv_theme`, `ghqv_auto`, `ghqv_hidden` (PRs you hid from "needing attention"), and the `ghqv-shell-v2` offline cache of the app's own files. Without "Remember on this computer", the token is kept only until you close the tab.
 - **GitHub data** is held in memory only and is gone when you reload or close the page.
 - **Network:** `api.github.com` (with your token), `avatars.githubusercontent.com`, images that PR comments link to, and the host serving the app. Nothing else: no analytics, fonts or third-party scripts.
-- **Writes to GitHub:** only "mark notification as read", when you click it.
+- **Writes to GitHub:** only when you click: mark a notification as read, reply to a review thread (posted as you, visible to your team), and resolve / unresolve a review thread. Never approves, merges, pushes or deletes.
 - **Removing it:** sign out, or use **Remove all data from this browser** on the privacy page. To stop the token working, revoke it on GitHub.
 
 If you change what the app stores or which servers it contacts, update `src/components/dash/privacy.tsx` and its `PRIVACY_UPDATED` date, and this section.
@@ -142,3 +144,5 @@ src/
 
 - `R`: refresh
 - `J` / `K`: next / previous PR in Review feedback
+- `C` / `E`: reply to / resolve the focused review thread (click a thread or Tab to it)
+- `⌘↵` send reply, `⇧⌘↵` reply & resolve, `Esc` cancel

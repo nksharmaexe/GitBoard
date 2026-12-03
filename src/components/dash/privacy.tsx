@@ -5,7 +5,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Logo } from "@/components/logo"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 
-export const PRIVACY_UPDATED = "2 December 2026"
+export const PRIVACY_UPDATED = "3 December 2026"
 
 /** Removes everything this app keeps in the browser: token, settings, offline cache, service worker. */
 export async function clearLocalData() {
@@ -94,6 +94,11 @@ export function PrivacyPage({ onBack, onCleared }: { onBack: () => void; onClear
                   <TableCell className="whitespace-normal">You clear it</TableCell>
                 </TableRow>
                 <TableRow>
+                  <TableCell className="font-mono text-xs">ghqv_hidden</TableCell>
+                  <TableCell className="whitespace-normal">IDs of PRs you hid from “needing attention”, and when each hide ends. Only there if you’ve hidden one</TableCell>
+                  <TableCell className="whitespace-normal">You unhide it, the hide ends, or the PR closes</TableCell>
+                </TableRow>
+                <TableRow>
                   <TableCell className="font-mono text-xs">ghqv-shell-v2</TableCell>
                   <TableCell className="whitespace-normal">The app’s own files (page, icons), so it opens offline. None of your data</TableCell>
                   <TableCell className="whitespace-normal">You clear it</TableCell>
@@ -126,9 +131,15 @@ export function PrivacyPage({ onBack, onCleared }: { onBack: () => void; onClear
         </Section>
 
         <Section icon={PencilLine} title="What it changes on GitHub">
+          <p>Only these, and only when you click the button (or press its shortcut):</p>
+          <ul className="list-disc space-y-1.5 pl-5">
+            <li><b>Mark a notification as read</b>, from the Inbox.</li>
+            <li><b>Reply to a review thread</b> on your pull request. The reply is posted under your GitHub account and your teammates see it.</li>
+            <li><b>Resolve or unresolve a review thread</b>.</li>
+          </ul>
           <p>
-            <b>One thing only:</b> marking a notification as read, when you click its check mark. It never comments, approves,
-            merges, pushes or deletes anything. Every other action opens github.com, where you do it yourself.
+            It never approves, merges, pushes, edits code or deletes anything, and it never writes on its own. Every other action opens
+            github.com, where you do it yourself.
           </p>
           <p>Your clipboard is written to only when you press a <b>Copy</b> button.</p>
         </Section>

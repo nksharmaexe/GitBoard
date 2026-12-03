@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { ChevronLeft, GitPullRequest } from "lucide-react"
 import Markdown from "react-markdown"
 import remarkGfm from "remark-gfm"
 import {
-  AlertOctagon, CheckCircle2, ChevronDown, ChevronsDownUp, ChevronsUpDown, ChevronRight, ExternalLink, FileCode2, HelpCircle, Lightbulb, Loader2, MessageSquare, Sparkles, MessageSquareWarning,
+  AlertOctagon, CheckCircle2, ChevronDown, ChevronsDownUp, ChevronsUpDown, ChevronRight, CircleDot, ExternalLink, FileCode2, Reply, Send, HelpCircle, Lightbulb, Loader2, MessageSquare, Sparkles, MessageSquareWarning,
 } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -15,7 +15,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { Skeleton } from "@/components/ui/skeleton"
 import { cn } from "@/lib/utils"
 import { dedent, highlightLines, langFromFence, langFromPath } from "@/lib/highlight"
-import { ago, fetchFeedback, type PrFeedback, type PullRequest, type Review, type ReviewState, type ReviewThread } from "@/lib/github"
+import { ago, fetchFeedback, GhError, replyToThread, setThreadResolved, type PrFeedback, type ThreadComment, type PullRequest, type Review, type ReviewState, type ReviewThread } from "@/lib/github"
 import { CheckBadge, Empty, ReviewBadge, SectionError } from "./items"
 
 /* ---------- classification ---------- */
@@ -205,8 +205,132 @@ function CollapseToggle({ collapsed, onToggle, label }: { collapsed: boolean; on
   )
 }
 
-function Thread({ t, kind, collapsed, onToggle }: { t: ReviewThread; kind: Kind; collapsed: boolean; onToggle: () => void }) {
+/* ---------- reply / resolve ---------- */
+export interface ThreadActions {
+  reply: (t: ReviewThread, body: string, resolve: boolean) => Promise<void>
+  setResolved: (t: ReviewThread, resolved: boolean) => Promise<void>
+}
+
+/** The reply went through but the follow-up resolve didn't. */
+export class PartialWrite extends Error {
+  cause: unknown
+  constructor(cause: unknown) { super("partial"); this.cause = cause }
+}
+
+const QUICK = ["Done", "Fixed, thanks!", "Good catch, will do", "Fixed in "]
+
+function writeError(e: unknown) {
+  const m = e instanceof Error ? e.message : String(e)
+  if (e instanceof GhError && (e.status === 401 || e.status === 403)) return m
+  if (/not accessible|insufficient|scope/i.test(m)) return "Your token can’t write to this repo. Classic tokens need the repo scope; fine-grained ones need Pull requests: Read and write."
+  return m || "Something went wrong"
+}
+
+function ReplyBox({ t, actions, onClose }: { t: ReviewThread; actions: ThreadActions; onClose: () => void }) {
+  const [body, setBody] = useState("")
+  const [tab, setTab] = useState<"write" | "preview">("write")
+  const [busy, setBusy] = useState<null | "reply" | "both">(null)
+  const [error, setError] = useState<string | null>(null)
+  const ref = useRef<HTMLTextAreaElement>(null)
+  useEffect(() => { ref.current?.focus() }, [])
+  const canResolve = !t.isResolved && t.viewerCanResolve !== false
+  const send = async (resolve: boolean) => {
+    if (!body.trim() || busy) return
+    setBusy(resolve ? "both" : "reply"); setError(null)
+    try { await actions.reply(t, body.trim(), resolve); onClose() }
+    catch (e) {
+      if (e instanceof PartialWrite) { setBody(""); setError(`Reply posted, but resolving failed: ${writeError(e.cause)}`) }
+      else setError(writeError(e))
+      setBusy(null)
+    }
+  }
+  const quick = (q: string) => {
+    setBody((b) => (b.trim() ? b.replace(/\s*$/, " ") : "") + q)
+    setTab("write")
+    requestAnimationFrame(() => { const el = ref.current; if (el) { el.focus(); el.selectionStart = el.selectionEnd = el.value.length } })
+  }
+  return (
+    <div className="mt-3 rounded-lg border bg-muted/30" onClick={(e) => e.stopPropagation()}>
+      <div className="flex items-center gap-1 border-b px-2 py-1">
+        {(["write", "preview"] as const).map((k) => (
+          <Button key={k} size="xs" variant={tab === k ? "secondary" : "ghost"} onClick={() => setTab(k)} className="capitalize">{k}</Button>
+        ))}
+        <span className="ml-auto hidden text-[11px] text-muted-foreground sm:inline">Markdown · ⌘↵ reply{canResolve ? " · ⇧⌘↵ reply & resolve" : ""} · Esc cancel</span>
+      </div>
+      {tab === "write" ? (
+        <textarea
+          ref={ref}
+          value={body}
+          onChange={(e) => setBody(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") { e.preventDefault(); onClose() }
+            if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); send(e.shiftKey && canResolve) }
+          }}
+          disabled={!!busy}
+          rows={3}
+          placeholder="Reply to this thread…"
+          aria-label="Reply"
+          className="block min-h-20 w-full resize-y bg-transparent px-3 py-2 text-base outline-none placeholder:text-muted-foreground md:text-sm"
+        />
+      ) : (
+        <div className="min-h-20 px-3 py-2">{body.trim() ? <Body body={body} before={[]} start={null} lang={null} /> : <p className="text-sm text-muted-foreground">Nothing to preview</p>}</div>
+      )}
+      <div className="flex flex-wrap items-center gap-1.5 border-t px-2 py-2">
+        {QUICK.map((q) => (
+          <button key={q} type="button" onClick={() => quick(q)} disabled={!!busy}
+            className="rounded-full border bg-background px-2 py-0.5 text-xs text-muted-foreground hover:text-foreground disabled:opacity-50">
+            {q.trim()}{q.endsWith(" ") ? "…" : ""}
+          </button>
+        ))}
+        <div className="ml-auto flex items-center gap-1.5">
+          <Button size="sm" variant="ghost" onClick={onClose} disabled={!!busy}>Cancel</Button>
+          <Button size="sm" variant={canResolve ? "outline" : "default"} onClick={() => send(false)} disabled={!body.trim() || !!busy}>
+            {busy === "reply" ? <Loader2 className="animate-spin" /> : <Send />}Reply
+          </Button>
+          {canResolve && (
+            <Button size="sm" onClick={() => send(true)} disabled={!body.trim() || !!busy}>
+              {busy === "both" ? <Loader2 className="animate-spin" /> : <CheckCircle2 />}Reply & resolve
+            </Button>
+          )}
+        </div>
+        {error && <p role="alert" className="w-full px-1 text-xs text-[color:var(--status-critical)]">{error}</p>}
+      </div>
+    </div>
+  )
+}
+
+function ThreadFooter({ t, actions, replying, setReplying }: { t: ReviewThread; actions: ThreadActions; replying: boolean; setReplying: (v: boolean) => void }) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const canToggle = t.isResolved ? t.viewerCanUnresolve !== false : t.viewerCanResolve !== false
+  const toggle = async () => {
+    setBusy(true); setError(null)
+    try { await actions.setResolved(t, !t.isResolved) } catch (e) { setError(writeError(e)) }
+    setBusy(false)
+  }
+  if (replying) return <ReplyBox t={t} actions={actions} onClose={() => setReplying(false)} />
+  return (
+    <div className="mt-3 flex flex-wrap items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+      {t.viewerCanReply !== false && (
+        <Button size="sm" variant="outline" onClick={() => setReplying(true)}><Reply />Reply</Button>
+      )}
+      {canToggle && (
+        <Button size="sm" variant={t.isResolved ? "outline" : "secondary"} onClick={toggle} disabled={busy}>
+          {busy ? <Loader2 className="animate-spin" /> : t.isResolved ? <CircleDot /> : <CheckCircle2 />}
+          {t.isResolved ? "Unresolve" : "Resolve"}
+        </Button>
+      )}
+      {error && <p role="alert" className="w-full text-xs text-[color:var(--status-critical)]">{error}</p>}
+    </div>
+  )
+}
+
+function Thread({ t, kind, collapsed, onToggle, actions }: { t: ReviewThread; kind: Kind; collapsed: boolean; onToggle: () => void; actions: ThreadActions }) {
+  const [replying, setReplying] = useState(false)
   const [open, setOpen] = useState(false)
+  // show the replies once you've added one, so you see it land
+  const count = useRef(t.comments.nodes.length)
+  useEffect(() => { if (t.comments.nodes.length > count.current) setOpen(true); count.current = t.comments.nodes.length }, [t.comments.nodes.length])
   const [first, ...replies] = t.comments.nodes
   if (!first) return null
   const { start, end } = lineRange(t)
@@ -214,7 +338,16 @@ function Thread({ t, kind, collapsed, onToggle }: { t: ReviewThread; kind: Kind;
   const lang = langFromPath(t.path)
   const showContext = !hasSuggestion(first.body)
   return (
-    <div className={cn("min-w-0 rounded-lg border bg-card p-2.5 sm:p-3", kind === "blocking" && "border-l-4 border-l-[color:var(--status-critical)]")}>
+    <div
+      tabIndex={0}
+      data-thread={t.id}
+      onKeyDown={(e) => {
+        // C = reply, E = resolve / unresolve, when the thread itself has focus (click it or Tab to it)
+        if (e.target !== e.currentTarget || e.metaKey || e.ctrlKey || e.altKey) return
+        if (e.key === "c" && t.viewerCanReply !== false) { e.preventDefault(); if (collapsed) onToggle(); setReplying(true) }
+        if (e.key === "e") { e.preventDefault(); actions.setResolved(t, !t.isResolved).catch(() => {}) }
+      }}
+      className={cn("min-w-0 rounded-lg border bg-card p-2.5 outline-none focus-visible:ring-3 focus-visible:ring-ring/50 sm:p-3", kind === "blocking" && "border-l-4 border-l-[color:var(--status-critical)]", t.isResolved && "opacity-70")}>
       <div onClick={onToggle} className={cn("flex cursor-pointer flex-wrap items-center gap-2 text-xs select-none", !collapsed && "mb-2")}>
         <CollapseToggle collapsed={collapsed} onToggle={onToggle} label="comment" />
         <Person a={first.author} />
@@ -225,7 +358,7 @@ function Thread({ t, kind, collapsed, onToggle }: { t: ReviewThread; kind: Kind;
         <span className="text-muted-foreground">{start && end && start !== end ? `L${start}–${end}` : end ? `L${end}` : ""} · {ago(first.createdAt)}</span>
         {collapsed && replies.length > 0 && <span className="text-muted-foreground">· {replies.length} repl{replies.length === 1 ? "y" : "ies"}</span>}
         <Button variant="ghost" size="xs" asChild className="ml-auto">
-          <a href={first.url} target="_blank" rel="noopener" aria-label="Reply on GitHub" onClick={(e) => e.stopPropagation()}><span className="hidden sm:inline">Reply on GitHub</span><ExternalLink /></a>
+          <a href={first.url} target="_blank" rel="noopener" aria-label="Open on GitHub" onClick={(e) => e.stopPropagation()}><span className="hidden sm:inline">GitHub</span><ExternalLink /></a>
         </Button>
       </div>
       {collapsed ? (
@@ -262,6 +395,7 @@ function Thread({ t, kind, collapsed, onToggle }: { t: ReviewThread; kind: Kind;
           )}
         </div>
       )}
+      <ThreadFooter t={t} actions={actions} replying={replying} setReplying={setReplying} />
       </>}
     </div>
   )
@@ -334,20 +468,22 @@ function PrListItem({ pr, counts, standing, active, onClick }: { pr: PullRequest
 }
 
 /* ---------- PR detail (right) ---------- */
-function PrDetail({ pr, fb, filter, setFilter, vis, setVis, index, total, onPrev, onNext, onBack }: {
+function PrDetail({ pr, fb, filter, setFilter, vis, setVis, index, total, onPrev, onNext, onBack, actions, kept }: {
   pr: PullRequest; fb: PrFeedback; filter: Kind | "all"; setFilter: (k: Kind | "all") => void
   vis: Visible; setVis: (v: Visible) => void
+  /** threads you resolved here stay visible (dimmed, with Unresolve) until the next refresh */
+  actions: ThreadActions; kept: Set<string>
   index: number; total: number; onPrev: () => void; onNext: () => void; onBack: () => void
 }) {
   const latest = useMemo(() => latestOf(pr), [pr])
   const counts = useMemo(() => countsFor(pr, fb, vis), [pr, fb, vis])
   const threads: Classified[] = useMemo(
     () => fb.threads
-      .filter((t) => (vis.showResolved || !t.isResolved) && (vis.showOutdated || !t.isOutdated))
+      .filter((t) => (vis.showResolved || !t.isResolved || kept.has(t.id)) && (vis.showOutdated || !t.isOutdated || kept.has(t.id)))
       .map((t) => ({ t, kind: classify(t, latest).kind }))
       .filter((c) => filter === "all" || c.kind === filter)
       .sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind)),
-    [fb, latest, filter, vis],
+    [fb, latest, filter, vis, kept],
   )
   const summaries = filter === "all" || filter === "blocking" ? standingReviews(pr, fb) : []
   const byFile = new Map<string, Classified[]>()
@@ -476,7 +612,7 @@ function PrDetail({ pr, fb, filter, setFilter, vis, setVis, index, total, onPrev
               <span className="shrink-0">· {list.length}</span>
             </button>
             {!isCollapsed("f:" + path) && list.map((c) => (
-              <Thread key={c.t.id} t={c.t} kind={c.kind} collapsed={isCollapsed(c.t.id)} onToggle={() => toggle(c.t.id)} />
+              <Thread key={c.t.id} t={c.t} kind={c.kind} collapsed={isCollapsed(c.t.id)} onToggle={() => toggle(c.t.id)} actions={actions} />
             ))}
           </div>
         ))}
@@ -502,6 +638,7 @@ export function FeedbackTab({ prs, token, loadedAt, selectedKey, onSelect }: {
   const [error, setError] = useState<Error | null>(null)
   const [filter, setFilter] = useState<Kind | "all">("all")
   const [vis, setVis] = useState<Visible>({ showResolved: false, showOutdated: true })
+  const [kept, setKept] = useState<Set<string>>(() => new Set())
 
   const targets = useMemo(
     () => prs.filter((p) => p.unresolvedThreads > 0 || p.reviewers.some((r) => r.state === "CHANGES_REQUESTED") || vis.showResolved || keyOf(p) === selectedKey),
@@ -513,9 +650,31 @@ export function FeedbackTab({ prs, token, loadedAt, selectedKey, onSelect }: {
     if (!ids) { setData({}); return }
     let live = true
     setError(null)
-    fetchFeedback(token, ids.split(",")).then((d) => live && setData(d), (e) => live && setError(e))
+    fetchFeedback(token, ids.split(",")).then((d) => { if (live) { setData(d); setKept(new Set()) } }, (e) => live && setError(e))
     return () => { live = false }
   }, [ids, token, loadedAt])
+
+  // apply a successful write locally instead of refetching everything
+  const patch = (threadId: string, fn: (t: ReviewThread) => ReviewThread) => setData((d) => {
+    if (!d) return d
+    const out = { ...d }
+    for (const [k, fb] of Object.entries(out))
+      if (fb.threads.some((t) => t.id === threadId)) out[k] = { ...fb, threads: fb.threads.map((t) => (t.id === threadId ? fn(t) : t)) }
+    return out
+  })
+  const setResolved = async (t: ReviewThread, resolved: boolean) => {
+    const now = await setThreadResolved(token, t.id, resolved)
+    setKept((k) => new Set(k).add(t.id))
+    patch(t.id, (x) => ({ ...x, isResolved: now }))
+  }
+  const actions: ThreadActions = {
+    setResolved,
+    reply: async (t, body, resolve) => {
+      const c: ThreadComment = await replyToThread(token, t.id, body)
+      patch(t.id, (x) => ({ ...x, comments: { totalCount: x.comments.totalCount + 1, nodes: [...x.comments.nodes, c] } }))
+      if (resolve) { try { await setResolved(t, true) } catch (e) { throw new PartialWrite(e) } }
+    },
+  }
 
   const stats = useMemo(() => {
     const m: Record<string, { counts: Counts; standing: boolean; score: number }> = {}
@@ -543,7 +702,7 @@ export function FeedbackTab({ prs, token, loadedAt, selectedKey, onSelect }: {
 
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
-      if (e.metaKey || e.ctrlKey || e.target instanceof HTMLInputElement) return
+      if (e.metaKey || e.ctrlKey || e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return
       if (e.key === "j") go(idx + 1, true)
       if (e.key === "k") go(idx - 1, true)
     }
@@ -581,7 +740,7 @@ export function FeedbackTab({ prs, token, loadedAt, selectedKey, onSelect }: {
           </CardContent></Card>
         ) : data[current.id] ? (
           <PrDetail pr={current} fb={data[current.id]} filter={filter} setFilter={setFilter} vis={vis} setVis={setVis}
-            index={idx} total={ranked.length} onPrev={() => go(idx - 1, true)} onNext={() => go(idx + 1, true)} onBack={backToList} />
+            index={idx} total={ranked.length} onPrev={() => go(idx - 1, true)} onNext={() => go(idx + 1, true)} onBack={backToList} actions={actions} kept={kept} />
         ) : (
           <Card><CardContent><Empty>Couldn’t load feedback for this PR</Empty></CardContent></Card>
         )}
