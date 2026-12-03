@@ -13,7 +13,7 @@ export function Login({ onSubmit, error, busy, onPrivacy }: {
   onSubmit: (token: string, remember: boolean) => void; error: string | null; busy: boolean; onPrivacy: () => void
 }) {
   const [token, setToken] = useState("")
-  const [remember, setRemember] = useState(true)
+  const [remember, setRemember] = useState(false) // off by default: the token is gone when the tab closes
   const submit = () => token.trim() && onSubmit(token.trim().replace(/^(token|bearer)\s+/i, ""), remember)
 
   return (
@@ -42,9 +42,14 @@ export function Login({ onSubmit, error, busy, onPrivacy }: {
               />
             </div>
           </div>
-          <div className="flex items-center gap-2">
-            <Checkbox id="remember" checked={remember} onCheckedChange={(v) => setRemember(v === true)} />
-            <Label htmlFor="remember" className="font-normal">Remember on this computer</Label>
+          <div className="space-y-1">
+            <div className="flex items-center gap-2">
+              <Checkbox id="remember" checked={remember} onCheckedChange={(v) => setRemember(v === true)} />
+              <Label htmlFor="remember" className="font-normal">Remember on this computer</Label>
+            </div>
+            <p className="pl-6 text-xs text-muted-foreground">
+              {remember ? "You’ll stay signed in until you sign out. Only tick this on your own computer." : "You’ll be signed out when you close this tab."}
+            </p>
           </div>
           {error && (
             <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>

@@ -81,7 +81,7 @@ export function PrivacyPage({ onBack, onCleared }: { onBack: () => void; onClear
                 <TableRow>
                   <TableCell className="font-mono text-xs">ghqv_token</TableCell>
                   <TableCell className="whitespace-normal">Your GitHub token</TableCell>
-                  <TableCell className="whitespace-normal">You sign out. Without “Remember”, it’s gone when you close the tab</TableCell>
+                  <TableCell className="whitespace-normal">You close the tab. If you ticked “Remember”, until you sign out</TableCell>
                 </TableRow>
                 <TableRow>
                   <TableCell className="font-mono text-xs">ghqv_theme</TableCell>
@@ -116,7 +116,7 @@ export function PrivacyPage({ onBack, onCleared }: { onBack: () => void; onClear
           <ul className="list-disc space-y-1.5 pl-5">
             <li><b>api.github.com</b>: all your data comes from here. Your token is sent to it, and only to it, to sign each request.</li>
             <li><b>avatars.githubusercontent.com</b>: profile pictures.</li>
-            <li><b>Images inside PR comments</b>: load from wherever their author linked them, exactly as they do on github.com. That site can see your IP address.</li>
+            <li><b>Images inside PR comments</b>, only when they’re hosted by GitHub (<code>github.com</code>, <code>*.githubusercontent.com</code>). An image hosted anywhere else is not loaded; you see a link instead and can open it yourself.</li>
             <li><b>The site hosting this app</b>: only to download the app itself. Like any website it may keep standard server logs (IP address, time). It never sees your token or GitHub data.</li>
           </ul>
           <p>Nothing else. Fonts and code are bundled into the app, so there are no font, analytics or ad services.</p>
@@ -148,7 +148,7 @@ export function PrivacyPage({ onBack, onCleared }: { onBack: () => void; onClear
           <ul className="list-disc space-y-1.5 pl-5">
             <li>The token is stored as plain text in this browser. Anything else running on the same site address can read it, so don’t run untrusted pages on the same host and port.</li>
             <li>Give the token an expiry date and only the scopes you need: <code>repo</code>, <code>notifications</code>, <code>read:org</code>.</li>
-            <li>On a shared computer, untick <b>Remember on this computer</b> so the token is gone when you close the tab.</li>
+            <li><b>Remember on this computer</b> is off by default, so the token is gone when you close the tab. Only tick it on a computer that’s yours.</li>
             <li>Signing out removes the token from this browser, but the token itself keeps working until you <b>revoke it on GitHub</b> (Settings → Developer settings → Personal access tokens).</li>
           </ul>
         </Section>

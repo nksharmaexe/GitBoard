@@ -14,7 +14,7 @@ import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import {
-  clearToken, compact, fetchDashboard, GhError, getRate, loadToken, saveToken, type Contributions, type Dashboard, type PullRequest, type Section,
+  clearToken, compact, fetchDashboard, GhError, getRate, loadToken, parsePrKey, saveToken, type Contributions, type Dashboard, type PullRequest, type Section,
 } from "@/lib/github"
 import { Login } from "@/components/dash/login"
 import { Empty, IssueRow, PrRow, SectionError } from "@/components/dash/items"
@@ -57,9 +57,12 @@ const TAB_IDS = ["overview", "feedback", "prs", "issues", "inbox", "repos", "act
 // #prs, #inbox … plus #feedback/<owner>/<repo>/<number> and #conflicts/<owner>/<repo>/<number> for one PR
 interface Route { tab: string; pr: string | null }
 function parseHash(): Route {
-  const [t, ...rest] = decodeURIComponent(location.hash.slice(1)).split("/")
+  let hash = location.hash.slice(1)
+  try { hash = decodeURIComponent(hash) } catch { /* malformed %-escape: use as is */ }
+  const [t, ...rest] = hash.split("/")
   let tab = TAB_IDS.includes(t) ? t : "overview"
-  const pr = (tab === "feedback" || tab === "conflicts") && rest.length === 3 ? rest.join("/") : null
+  // only well-formed owner/repo/number keys; anything else falls back to the tab's list
+  const pr = (tab === "feedback" || tab === "conflicts") && parsePrKey(rest.join("/")) ? rest.join("/") : null
   if (tab === "conflicts" && !pr) tab = "prs"
   return { tab, pr }
 }

@@ -61,6 +61,19 @@ async function graphql<T>(token: string, query: string, variables: Record<string
   return data.data
 }
 
+/* ---------- names from URLs ---------- */
+// Owner/repo/number can come from a link (#feedback/… or #conflicts/…), so check their shape
+// before they go into an API path. GitHub owners: letters, digits, hyphens; repos also . and _.
+const OWNER_RE = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/
+const REPO_RE = /^[A-Za-z0-9_.-]{1,100}$/
+/** "owner/repo/123" → parts, or null if any part isn't a valid GitHub name / PR number. */
+export function parsePrKey(key: string): { owner: string; repo: string; number: number } | null {
+  const [owner, repo, n, ...extra] = key.split("/")
+  if (extra.length || !owner || !repo || !n) return null
+  if (!OWNER_RE.test(owner) || !REPO_RE.test(repo) || repo === "." || repo === ".." || !/^[1-9]\d{0,9}$/.test(n)) return null
+  return { owner, repo, number: Number(n) }
+}
+
 /* ---------- types ---------- */
 export interface User {
   login: string; name: string | null; avatar_url: string; html_url: string; bio: string | null
@@ -415,6 +428,7 @@ const touches = (a: [number, number], b: [number, number]) => a[0] <= b[1] + 2 &
 
 export async function fetchConflicts(token: string, repo: string, number: number): Promise<ConflictReport> {
   const enc = encodeURIComponent
+  if (!parsePrKey(`${repo}/${number}`)) throw new GhError(400, "That isn’t a valid repository or PR number.")
   const { data: pr } = await request<any>(token, `/repos/${repo}/pulls/${number}`)
   const base: string = pr.base.ref
   const { data: mine } = await request<any>(token, `/repos/${repo}/compare/${enc(base)}...${pr.head.sha}`)

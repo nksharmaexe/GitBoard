@@ -70,7 +70,7 @@ Open the built app over `http(s)://`. Opening `dist/index.html` straight from di
 
 `vercel.json` already sets the build (`npm run build` → `dist/`) and security headers:
 
-- **Content-Security-Policy:** the page may only send requests to itself and `api.github.com`, so even an injected script couldn't send your token anywhere else.
+- **Content-Security-Policy:** the page may only send requests to itself and `api.github.com`, so even an injected script couldn't send your token anywhere else. Images may only load from GitHub's own hosts.
 - **No referrer**, no framing, no camera/mic/location.
 - **No caching for `index.html` and `sw.js`**, so updates show up right away.
 
@@ -92,9 +92,9 @@ It then opens in its own window. `sw.js` caches only the app's own files so it s
 
 The full policy is in the app: click **Privacy** in the footer, in the ☰ menu, or on the sign-in screen. You can also go to `#privacy` directly. In short:
 
-- **Stored in your browser:** only `ghqv_token` (your token), `ghqv_theme`, `ghqv_auto`, `ghqv_hidden` (PRs you hid from "needing attention"), and the `ghqv-shell-v2` offline cache of the app's own files. Without "Remember on this computer", the token is kept only until you close the tab.
+- **Stored in your browser:** only `ghqv_token` (your token), `ghqv_theme`, `ghqv_auto`, `ghqv_hidden` (PRs you hid from "needing attention"), and the `ghqv-shell-v2` offline cache of the app's own files. "Remember on this computer" is off by default, so the token is kept only until you close the tab.
 - **GitHub data** is held in memory only and is gone when you reload or close the page.
-- **Network:** `api.github.com` (with your token), `avatars.githubusercontent.com`, images that PR comments link to, and the host serving the app. Nothing else: no analytics, fonts or third-party scripts.
+- **Network:** `api.github.com` (with your token), `avatars.githubusercontent.com`, images in PR comments that GitHub hosts (others show as a link and aren't loaded), and the host serving the app. Nothing else: no analytics, fonts or third-party scripts.
 - **Writes to GitHub:** only when you click: mark a notification as read, reply to a review thread (posted as you, visible to your team), and resolve / unresolve a review thread. Never approves, merges, pushes or deletes.
 - **Removing it:** sign out, or use **Remove all data from this browser** on the privacy page. To stop the token working, revoke it on GitHub.
 
@@ -103,18 +103,9 @@ If you change what the app stores or which servers it contacts, update `src/comp
 ## Security notes
 
 - The token sits in browser storage as plain text, so anything else served from the same address and port can read it. Don't run untrusted projects on the same `localhost` port, and prefer a dedicated host or port for this app.
-- Comment markdown is rendered without raw HTML, and highlighted code is escaped, so a malicious comment can't run scripts.
+- Comment markdown is rendered without raw HTML, `javascript:` links are stripped, and highlighted code is escaped, so a malicious comment can't run scripts. Comment images from non-GitHub hosts are not loaded, so they can't track who reads them.
+- Owner, repo and PR number in links (`#feedback/…`, `#conflicts/…`) are checked against GitHub's naming rules before they're used in an API request.
 - Every npm dependency runs inside the page. Keep them few and run `npm audit` now and then.
-
-## Recording the demo video
-
-The video is recorded from a real build with a fake GitHub API, so it never shows real data:
-
-1. `npm run build`, then make a copy of `dist/index.html` with `demo/demo-mock.js` pasted into a `<script>` at the top of `<head>`, and serve that folder on localhost.
-2. `node demo/record.mjs http://127.0.0.1:<port>/index.html /tmp/frames` drives headless Chrome (at 2× pixel density, 2560×1600) through the tour (cursor, captions, end card) and saves the frames.
-3. `ffmpeg -f concat -safe 0 -i /tmp/frames/list.txt -vf "fps=30,scale=1920:1200:flags=lanczos,format=yuv420p" -c:v libx264 -preset slow -crf 20 -movflags +faststart public/demo.mp4`
-
-If the UI changes, update the button texts the tour looks for in `record.mjs`.
 
 ## Project layout
 
@@ -122,7 +113,6 @@ If the UI changes, update the button texts the tour looks for in `record.mjs`.
 index.html                 page shell, theme bootstrap, app/manifest links
 vercel.json                Vercel build settings + security headers
 docs/demo-poster.jpg       README preview image for the demo video
-demo/                      fake GitHub data + recorder script for the demo video
 public/
   demo.mp4                 the demo video (served at /demo.mp4)
   manifest.webmanifest     app name, colours, icons, shortcuts (installable app)

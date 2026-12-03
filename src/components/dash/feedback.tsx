@@ -3,7 +3,7 @@ import { ChevronLeft, GitPullRequest } from "lucide-react"
 import Markdown from "react-markdown"
 import remarkGfm from "remark-gfm"
 import {
-  AlertOctagon, CheckCircle2, ChevronDown, ChevronsDownUp, ChevronsUpDown, ChevronRight, CircleDot, ExternalLink, FileCode2, Reply, Send, HelpCircle, Lightbulb, Loader2, MessageSquare, Sparkles, MessageSquareWarning,
+  AlertOctagon, CheckCircle2, ChevronDown, ChevronsDownUp, ChevronsUpDown, ChevronRight, CircleDot, ExternalLink, FileCode2, ImageOff, Reply, Send, HelpCircle, Lightbulb, Loader2, MessageSquare, Sparkles, MessageSquareWarning,
 } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -139,13 +139,34 @@ function CodeContext({ context, target, end, lang }: { context: string[]; target
   )
 }
 
+/* Images in comments only load from GitHub's own image hosts. Any other host would see the
+   reader's IP address (and could track them), so those become a link you can choose to open. */
+function githubImage(src: string | undefined) {
+  try {
+    const u = new URL(src ?? "")
+    return u.protocol === "https:" && (u.hostname === "github.com" || u.hostname.endsWith(".githubusercontent.com"))
+  } catch { return false }
+}
+function CommentImage({ src, alt }: { src?: string; alt?: string }) {
+  if (githubImage(src)) return <img src={src} alt={alt ?? ""} loading="lazy" referrerPolicy="no-referrer" className="my-2 max-w-full rounded-md border" />
+  let host = "another site"
+  try { host = new URL(src ?? "").hostname || host } catch { /* not a URL */ }
+  return (
+    <a href={src} target="_blank" rel="noopener noreferrer"
+      className="my-1 inline-flex items-center gap-1.5 rounded-md border border-dashed px-2 py-1 text-xs text-muted-foreground hover:text-foreground">
+      <ImageOff className="size-3.5" />Image from {host}{alt ? ` · ${alt}` : ""} (not loaded)
+    </a>
+  )
+}
+
 function Body({ body, before, start, lang }: { body: string; before: string[]; start: number | null; lang: string | null }) {
   return (
     <div className="md text-sm">
       <Markdown
         remarkPlugins={[remarkGfm]}
         components={{
-          a: ({ node: _n, ...p }) => <a {...p} target="_blank" rel="noopener" />, // eslint-disable-line @typescript-eslint/no-unused-vars
+          a: ({ node: _n, ...p }) => <a {...p} target="_blank" rel="noopener noreferrer" />, // eslint-disable-line @typescript-eslint/no-unused-vars
+          img: ({ src, alt }) => <CommentImage src={typeof src === "string" ? src : undefined} alt={alt} />,
           pre: ({ children }) => <>{children}</>,
           code: ({ className, children }) => {
             const text = String(children ?? "").replace(/\n$/, "")
