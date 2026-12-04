@@ -138,12 +138,14 @@
   --heat-0: #ececec; --heat-1: #b6d5f8; --heat-2: #6aabf1; --heat-3: #2370cd; --heat-4: #0e3d7e;
   --status-good: #0aac23; --status-warning: #fbb315; --status-critical: #dc3c3d;
   --chart-1: #257de0;
+  --pr-open: #1a7f37; --pr-merged: #8250df; --pr-closed: #cf222e;
 }
 .dark {
   --series-1: #338ced; --series-2: #e76624; --series-3: #00a888; --series-4: #d28e05;
   --series-5: #e24d8b; --series-6: #0aac23; --series-other: #474747;
   --heat-0: #262626; --heat-1: #0f4a96; --heat-2: #1b64be; --heat-3: #338ced; --heat-4: #84b9f3;
   --chart-1: #338ced;
+  --pr-open: #3fb950; --pr-merged: #a371f7; --pr-closed: #f85149;
 }
 
 /* review comment markdown */

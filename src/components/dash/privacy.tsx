@@ -95,8 +95,8 @@ export function PrivacyPage({ onBack, onCleared }: { onBack: () => void; onClear
                 </TableRow>
                 <TableRow>
                   <TableCell className="font-mono text-xs">ghqv_hidden</TableCell>
-                  <TableCell className="whitespace-normal">IDs of PRs you hid from “needing attention”, and when each hide ends. Only there if you’ve hidden one</TableCell>
-                  <TableCell className="whitespace-normal">You unhide it, the hide ends, or the PR closes</TableCell>
+                  <TableCell className="whitespace-normal">IDs of PRs you hid from your lists, and when each hide ends. Only there if you’ve hidden one</TableCell>
+                  <TableCell className="whitespace-normal">You unhide it or the hide ends</TableCell>
                 </TableRow>
                 <TableRow>
                   <TableCell className="font-mono text-xs">ghqv-shell-v2</TableCell>

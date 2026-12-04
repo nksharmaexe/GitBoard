@@ -91,6 +91,7 @@ export type CheckState = "SUCCESS" | "FAILURE" | "ERROR" | "PENDING" | "EXPECTED
 export interface PullRequest {
   id: string; number: number; title: string; url: string; isDraft: boolean
   createdAt: string; updatedAt: string; mergedAt?: string | null
+  state?: "OPEN" | "CLOSED" | "MERGED"; closedAt?: string | null
   additions: number; deletions: number; changedFiles: number
   reviewDecision: "APPROVED" | "CHANGES_REQUESTED" | "REVIEW_REQUIRED" | null
   mergeable: "MERGEABLE" | "CONFLICTING" | "UNKNOWN"
@@ -152,7 +153,7 @@ const settle = <T,>(p: Promise<T>): Promise<Section<T>> =>
 
 /* ---------- GraphQL ---------- */
 const PR_FIELDS = `
-  id number title url isDraft createdAt updatedAt mergedAt additions deletions changedFiles reviewDecision mergeable
+  id number title url state isDraft createdAt updatedAt mergedAt closedAt additions deletions changedFiles reviewDecision mergeable
   author { login avatarUrl } repository { nameWithOwner } comments { totalCount }
   labels(first: 6) { nodes { name color } }
   commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
@@ -195,6 +196,70 @@ function toPr(n: any): PullRequest {
 }
 const toIssue = (n: any): Issue => ({ ...n, labels: n.labels?.nodes ?? [] })
 /* eslint-enable @typescript-eslint/no-explicit-any */
+
+/* ---------- all PRs, with filters (Pull requests tab) ---------- */
+export type PrRole = "author" | "review-requested" | "reviewed-by" | "mentions"
+export type PrStateFilter = "open" | "merged" | "closed" | "all"
+export interface PrFilters {
+  role: PrRole
+  state: PrStateFilter
+  repo: string | null
+  review: "" | "approved" | "changes_requested" | "required" | "none"
+  checks: "" | "success" | "failure" | "pending"
+  draft: "" | "true" | "false"
+  text: string
+  sort: "updated-desc" | "created-desc" | "created-asc" | "comments-desc"
+}
+export const DEFAULT_PR_FILTERS: PrFilters = { role: "author", state: "open", repo: null, review: "", checks: "", draft: "", text: "", sort: "updated-desc" }
+
+const STATE_Q: Record<PrStateFilter, string> = { open: "is:open", merged: "is:merged", closed: "is:closed is:unmerged", all: "" }
+
+/** GitHub search query for these filters (without the state part when state is null). */
+export function prSearchQuery(login: string, f: PrFilters, state: PrStateFilter | null = f.state) {
+  const role = f.role === "reviewed-by" ? `reviewed-by:${login} -author:${login}` : `${f.role}:${login}`
+  return [
+    "is:pr", role,
+    state ? STATE_Q[state] : "",
+    f.repo && /^[\w.-]+\/[\w.-]+$/.test(f.repo) ? `repo:${f.repo}` : "",
+    f.review ? `review:${f.review}` : "",
+    f.checks ? `status:${f.checks}` : "",
+    f.draft ? `draft:${f.draft}` : "",
+    f.text.trim().slice(0, 200),
+    `sort:${f.sort}`,
+  ].filter(Boolean).join(" ")
+}
+
+const PR_SEARCH_QUERY = `
+query($q: String!, $qOpen: String!, $qMerged: String!, $qClosed: String!, $after: String, $counts: Boolean!) {
+  results: search(query: $q, type: ISSUE, first: 30, after: $after) {
+    issueCount pageInfo { hasNextPage endCursor }
+    nodes { ... on PullRequest { ${PR_FIELDS} } }
+  }
+  open: search(query: $qOpen, type: ISSUE, first: 0) @include(if: $counts) { issueCount }
+  merged: search(query: $qMerged, type: ISSUE, first: 0) @include(if: $counts) { issueCount }
+  closed: search(query: $qClosed, type: ISSUE, first: 0) @include(if: $counts) { issueCount }
+}`
+
+export interface PrSearchPage {
+  items: PullRequest[]; total: number; cursor: string | null; hasMore: boolean
+  counts: Record<"open" | "merged" | "closed", number> | null
+}
+
+/** One page (30) of PRs for the filters. With counts, also how many are open / merged / closed. */
+export async function searchPrs(token: string, login: string, f: PrFilters, after: string | null = null, counts = true): Promise<PrSearchPage> {
+  const d = await graphql<any>(token, PR_SEARCH_QUERY, { // eslint-disable-line @typescript-eslint/no-explicit-any
+    q: prSearchQuery(login, f),
+    qOpen: prSearchQuery(login, f, "open"), qMerged: prSearchQuery(login, f, "merged"), qClosed: prSearchQuery(login, f, "closed"),
+    after, counts,
+  })
+  return {
+    items: d.results.nodes.filter(Boolean).map(toPr),
+    total: d.results.issueCount,
+    cursor: d.results.pageInfo.endCursor,
+    hasMore: d.results.pageInfo.hasNextPage,
+    counts: counts ? { open: d.open.issueCount, merged: d.merged.issueCount, closed: d.closed.issueCount } : null,
+  }
+}
 
 export async function fetchUser(token: string) {
   return (await request<User>(token, "/user")).data
