@@ -2,7 +2,7 @@ import { useCallback, useState } from "react"
 import type { PullRequest } from "./github"
 
 /**
- * PRs you've hidden from "Your PRs needing attention". Saved in this browser only (ghqv_hidden).
+ * PRs you've hidden from your lists ("needing attention" and the Pull requests tab). Saved in this browser only (ghqv_hidden).
  * - change: hidden until the PR is updated (new commit, comment, review…), then it comes back
  * - week:   hidden for 7 days
  * - always: hidden until you unhide it
@@ -41,12 +41,17 @@ export function useHidden() {
     return s
   })
   const unhide = (id: string) => update((s) => { delete s[id]; return s })
-  /** Forget entries that expired, or whose PR is no longer open. */
-  const prune = useCallback((open: PullRequest[]) => {
+  /** Forget hides that ran out: a week that's over, or a PR (among `seen`) that has changed since. */
+  const prune = useCallback((seen: PullRequest[]) => {
     setStore((s) => {
-      const byId = new Map(open.map((p) => [p.id, p]))
+      const byId = new Map(seen.map((p) => [p.id, p]))
       const n: Store = {}
-      for (const [id, e] of Object.entries(s)) { const p = byId.get(id); if (p && active(e, p)) n[id] = e }
+      for (const [id, e] of Object.entries(s)) {
+        const p = byId.get(id)
+        if (e.mode === "week" && (e.until ?? 0) <= Date.now()) continue
+        if (p && !active(e, p)) continue
+        n[id] = e
+      }
       if (Object.keys(n).length !== Object.keys(s).length) write(n)
       return Object.keys(n).length !== Object.keys(s).length ? n : s
     })

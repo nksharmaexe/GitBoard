@@ -14,7 +14,7 @@ import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import {
-  clearToken, compact, fetchDashboard, GhError, getRate, loadToken, parsePrKey, saveToken, type Contributions, type Dashboard, type PullRequest, type Section,
+  DEFAULT_PR_FILTERS, clearToken, compact, fetchDashboard, GhError, getRate, loadToken, parsePrKey, saveToken, type Contributions, type Dashboard, type PrFilters, type PullRequest, type Section,
 } from "@/lib/github"
 import { Login } from "@/components/dash/login"
 import { Empty, IssueRow, PrRow, SectionError } from "@/components/dash/items"
@@ -27,6 +27,7 @@ import { useInstall } from "@/lib/install"
 import { Logo } from "@/components/logo"
 import { PrivacyPage } from "@/components/dash/privacy"
 import { useHidden } from "@/lib/hidden"
+import { PrExplorer } from "@/components/dash/prs"
 
 /* ---------- theme ---------- */
 function useTheme() {
@@ -439,9 +440,12 @@ function Body({ data, token, setData, tab, setTab, fbPr, navigate, nav }: {
   const unresolvedN = myPrs.reduce((a, p) => a + p.unresolvedThreads, 0)
 
   const hidden = useHidden()
+  // Pull requests tab filters live here so they survive switching tabs
+  const [prFilters, setPrFilters] = useState<PrFilters>(DEFAULT_PR_FILTERS)
+  const showPrs = (patch: Partial<PrFilters>) => { setPrFilters({ ...DEFAULT_PR_FILTERS, ...patch }); setTab("prs") }
   const [showHidden, setShowHidden] = useState(false)
   // forget hides for PRs that closed or changed (only when we have the full list of open PRs)
-  useEffect(() => { if (data.myPrs.ok && data.myPrs.data.items.length >= data.myPrs.data.total) hidden.prune(data.myPrs.data.items) }, [data.myPrs]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (data.myPrs.ok) hidden.prune(data.myPrs.data.items) }, [data.myPrs]) // eslint-disable-line react-hooks/exhaustive-deps
   const attentionAll = useMemo(() => {
     if (!data.myPrs.ok) return []
     return data.myPrs.data.items.filter(
@@ -466,10 +470,10 @@ function Body({ data, token, setData, tab, setTab, fbPr, navigate, nav }: {
 
 
   const stats = [
-    { label: "Review requests", value: reviewN, icon: Eye, tab: "prs", hot: !!reviewN, sub: "waiting on you" },
+    { label: "Review requests", value: reviewN, icon: Eye, tab: "prs", prs: { role: "review-requested" } as Partial<PrFilters>, hot: !!reviewN, sub: "waiting on you" },
     { label: "Unresolved feedback", value: data.myPrs.ok ? unresolvedN : null, icon: MessageSquareWarning, tab: "feedback", hot: !!unresolvedN, sub: `threads on ${myPrs.filter((p) => p.unresolvedThreads).length} of your PRs` },
     { label: "Unread notifications", value: notifN === 50 ? "50+" : notifN, icon: Bell, tab: "inbox", hot: !!notifN, sub: "in your inbox" },
-    { label: "My open PRs", value: myPrN, icon: GitPullRequest, tab: "prs", sub: readyToMerge.length ? `${readyToMerge.length} ready to merge` : needsAttention.length ? `${needsAttention.length} need attention` : "in flight" },
+    { label: "My open PRs", value: myPrN, icon: GitPullRequest, tab: "prs", prs: { role: "author" } as Partial<PrFilters>, sub: readyToMerge.length ? `${readyToMerge.length} ready to merge` : needsAttention.length ? `${needsAttention.length} need attention` : "in flight" },
     { label: "Assigned issues", value: assignedN, icon: CircleDot, tab: "issues", sub: "open" },
     { label: "Contributions", value: data.contributions.ok ? compact(data.contributions.data.total) : null, icon: Flame, tab: "activity", sub: "last 12 months" },
   ]
@@ -497,7 +501,7 @@ function Body({ data, token, setData, tab, setTab, fbPr, navigate, nav }: {
       <TabsContent value="overview" className="space-y-6">
         <div className="grid grid-cols-2 gap-3 md:grid-cols-3 md:gap-4 xl:grid-cols-6">
           {stats.map((s) => (
-            <button key={s.label} onClick={() => setTab(s.tab)} className="text-left">
+            <button key={s.label} onClick={() => ("prs" in s && s.prs ? showPrs(s.prs) : setTab(s.tab))} className="text-left">
               <Card size="sm" className="h-full transition-colors hover:bg-accent/50">
                 <CardHeader>
                   <CardDescription className="flex items-center justify-between">
@@ -519,7 +523,7 @@ function Body({ data, token, setData, tab, setTab, fbPr, navigate, nav }: {
             <CardHeader>
               <CardTitle>Waiting on your review</CardTitle>
               <CardDescription>Pull requests where you’re a requested reviewer</CardDescription>
-              <CardAction><Button variant="ghost" size="sm" onClick={() => setTab("prs")}>View all</Button></CardAction>
+              <CardAction><Button variant="ghost" size="sm" onClick={() => showPrs({ role: "review-requested" })}>View all</Button></CardAction>
             </CardHeader>
             <CardContent>
               {!data.reviewPrs.ok ? <SectionError error={data.reviewPrs.error} /> :
@@ -531,7 +535,7 @@ function Body({ data, token, setData, tab, setTab, fbPr, navigate, nav }: {
             <CardHeader>
               <CardTitle>Your PRs needing attention</CardTitle>
               <CardDescription>Unresolved review threads, failing CI, changes requested or conflicts</CardDescription>
-              <CardAction><Button variant="ghost" size="sm" onClick={() => setTab("prs")}>View all</Button></CardAction>
+              <CardAction><Button variant="ghost" size="sm" onClick={() => showPrs({ role: "author" })}>View all</Button></CardAction>
             </CardHeader>
             <CardContent>
               {!data.myPrs.ok ? <SectionError error={data.myPrs.error} /> :
@@ -601,38 +605,9 @@ function Body({ data, token, setData, tab, setTab, fbPr, navigate, nav }: {
       </TabsContent>
 
       {/* ---------- PULL REQUESTS ---------- */}
-      <TabsContent value="prs" className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-        <Card>
-          <CardHeader>
-            <CardTitle>Review requests</CardTitle>
-            <CardDescription>{reviewN ?? 0} open</CardDescription>
-            <CardAction><ExtLink href={`https://github.com/pulls/review-requested`} /></CardAction>
-          </CardHeader>
-          <CardContent>
-            {!data.reviewPrs.ok ? <SectionError error={data.reviewPrs.error} /> :
-              data.reviewPrs.data.items.length ? <ul>{data.reviewPrs.data.items.map((p) => <PrRow key={p.id} pr={p} showAuthor onOpenConflicts={openConflicts} />)}</ul> : <Empty>No reviews waiting on you 🎉</Empty>}
-          </CardContent>
-        </Card>
-        <div className="space-y-6">
-          <Card>
-            <CardHeader>
-              <CardTitle>My open pull requests</CardTitle>
-              <CardDescription>{myPrN ?? 0} open · {readyToMerge.length} ready to merge</CardDescription>
-              <CardAction><ExtLink href="https://github.com/pulls" /></CardAction>
-            </CardHeader>
-            <CardContent>
-              {!data.myPrs.ok ? <SectionError error={data.myPrs.error} /> :
-                data.myPrs.data.items.length ? <ul>{data.myPrs.data.items.map((p) => <PrRow key={p.id} pr={p} onOpenFeedback={openFeedback} onOpenConflicts={openConflicts} />)}</ul> : <Empty>No open PRs</Empty>}
-            </CardContent>
-          </Card>
-          <Card>
-            <CardHeader><CardTitle>Recently merged</CardTitle></CardHeader>
-            <CardContent>
-              {!data.mergedPrs.ok ? <SectionError error={data.mergedPrs.error} /> :
-                data.mergedPrs.data.length ? <ul>{data.mergedPrs.data.map((p) => <PrRow key={p.id} pr={p} />)}</ul> : <Empty>Nothing merged yet</Empty>}
-            </CardContent>
-          </Card>
-        </div>
+      <TabsContent value="prs">
+        <PrExplorer token={token} login={data.user.login} repos={repos} loadedAt={data.loadedAt}
+          filters={prFilters} setFilters={setPrFilters} onOpenFeedback={openFeedback} onOpenConflicts={openConflicts} hidden={hidden} />
       </TabsContent>
 
       {/* ---------- ISSUES ---------- */}
