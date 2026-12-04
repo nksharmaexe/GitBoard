@@ -147,7 +147,7 @@ function githubImage(src: string | undefined) {
     return u.protocol === "https:" && (u.hostname === "github.com" || u.hostname.endsWith(".githubusercontent.com"))
   } catch { return false }
 }
-function CommentImage({ src, alt }: { src?: string; alt?: string }) {
+export function CommentImage({ src, alt }: { src?: string; alt?: string }) {
   if (githubImage(src)) return <img src={src} alt={alt ?? ""} loading="lazy" referrerPolicy="no-referrer" className="my-2 max-w-full rounded-md border" />
   let host = "another site"
   try { host = new URL(src ?? "").hostname || host } catch { /* not a URL */ }

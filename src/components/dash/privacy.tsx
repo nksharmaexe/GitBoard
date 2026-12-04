@@ -5,7 +5,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Logo } from "@/components/logo"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 
-export const PRIVACY_UPDATED = "3 December 2026"
+export const PRIVACY_UPDATED = "4 December 2026"
 
 /** Removes everything this app keeps in the browser: token, settings, offline cache, service worker. */
 export async function clearLocalData() {
@@ -99,6 +99,16 @@ export function PrivacyPage({ onBack, onCleared }: { onBack: () => void; onClear
                   <TableCell className="whitespace-normal">You unhide it or the hide ends</TableCell>
                 </TableRow>
                 <TableRow>
+                  <TableCell className="font-mono text-xs">ghqv_todos</TableCell>
+                  <TableCell className="whitespace-normal">Your to-do list, from the Notes &amp; to-do tab. Only there if you’ve added a task</TableCell>
+                  <TableCell className="whitespace-normal">You delete it. Signing out keeps it</TableCell>
+                </TableRow>
+                <TableRow>
+                  <TableCell className="font-mono text-xs">ghqv_notes</TableCell>
+                  <TableCell className="whitespace-normal">Your notes, from the Notes &amp; to-do tab. Only there if you’ve written one</TableCell>
+                  <TableCell className="whitespace-normal">You delete it. Signing out keeps it</TableCell>
+                </TableRow>
+                <TableRow>
                   <TableCell className="font-mono text-xs">ghqv-shell-v2</TableCell>
                   <TableCell className="whitespace-normal">The app’s own files (page, icons), so it opens offline. None of your data</TableCell>
                   <TableCell className="whitespace-normal">You clear it</TableCell>
@@ -109,6 +119,10 @@ export function PrivacyPage({ onBack, onCleared }: { onBack: () => void; onClear
           <p>
             Everything the app loads from GitHub (PRs, comments, notifications…) is kept <b>in memory only</b> and disappears when you
             reload or close the page. It is never written to disk or to the offline cache.
+          </p>
+          <p>
+            Your notes and to-dos are <b>never sent anywhere</b>, not even to GitHub, and aren’t synced to your other devices.
+            Anyone using this browser profile can read them, so don’t keep passwords or tokens in them.
           </p>
         </Section>
 
@@ -154,7 +168,7 @@ export function PrivacyPage({ onBack, onCleared }: { onBack: () => void; onClear
         </Section>
 
         <Section icon={Trash2} title="Remove your data">
-          <p>This deletes the token, your settings and the offline copy of the app from this browser. Nothing is stored anywhere else.</p>
+          <p>This deletes the token, your settings, <b>your notes and to-dos</b>, and the offline copy of the app from this browser. Nothing is stored anywhere else, so download your notes first if you want to keep them.</p>
           <div className="flex flex-wrap items-center gap-2">
             <Button variant={confirm ? "destructive" : "outline"} size="sm" onClick={clear} disabled={done}>
               {done ? <><Check />Removed</> : <><Trash2 />{confirm ? "Yes, remove everything" : "Remove all data from this browser"}</>}

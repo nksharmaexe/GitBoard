@@ -30,6 +30,7 @@ Built with React, TypeScript, Vite, Tailwind CSS v4 and shadcn/ui.
   - Filter by repository, review state, CI checks and drafts, search titles, and sort. Open / Merged / Closed counts update with your filters.
   - "Load more" pages through up to 1,000 results, and **Open this search on GitHub** opens the same search there. Press `/` to jump to the search box.
 - **Issues / Inbox / Repositories / Activity:** CI and review badges, a notification inbox with mark-as-read, a sortable repo table, and an activity timeline.
+- **Notes & to-do:** a to-do list with due dates (today/overdue tasks show as a badge on the tab) and Markdown notes with search, pinning and preview. Saved only in your browser and never sent anywhere; download everything as one Markdown file.
 - **Git commands:** a cheat sheet of about 50 everyday commands (branches, cherry-pick, rebase, undo, stash, history…). Search by what you want to do ("undo last commit", "copy commit"), copy a command in one click, and see a warning on the risky ones.
 - **Works on phones:** a mobile menu and layouts that fit small screens.
 - **Real URLs:** every tab and PR has its own address (e.g. `#feedback/owner/repo/123`), so Back/Forward and bookmarks work.
@@ -96,7 +97,7 @@ It then opens in its own window. `sw.js` caches only the app's own files so it s
 
 The full policy is in the app: click **Privacy** in the footer, in the ☰ menu, or on the sign-in screen. You can also go to `#privacy` directly. In short:
 
-- **Stored in your browser:** only `ghqv_token` (your token), `ghqv_theme`, `ghqv_auto`, `ghqv_hidden` (PRs you hid), and the `ghqv-shell-v2` offline cache of the app's own files. "Remember on this computer" is off by default, so the token is kept only until you close the tab.
+- **Stored in your browser:** only `ghqv_token` (your token), `ghqv_theme`, `ghqv_auto`, `ghqv_hidden` (PRs you hid), `ghqv_todos` and `ghqv_notes` (your to-dos and notes, kept when you sign out), and the `ghqv-shell-v2` offline cache of the app's own files. "Remember on this computer" is off by default, so the token is kept only until you close the tab.
 - **GitHub data** is held in memory only and is gone when you reload or close the page.
 - **Network:** `api.github.com` (with your token), `avatars.githubusercontent.com`, images in PR comments that GitHub hosts (others show as a link and aren't loaded), and the host serving the app. Nothing else: no analytics, fonts or third-party scripts.
 - **Writes to GitHub:** only when you click: mark a notification as read, reply to a review thread (posted as you, visible to your team), and resolve / unresolve a review thread. Never approves, merges, pushes or deletes.

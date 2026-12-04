@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react"
 import {
-  Bell, BookMarked, Check, Download, ShieldCheck, CircleDot, Eye, EyeOff, GitMerge, Lock, GitPullRequest, LayoutDashboard, LogOut, Menu, Moon, RefreshCw, Sun, Timer, Flame, MessageSquareWarning, ExternalLink, Activity as ActivityIcon, SquareTerminal,
+  Bell, BookMarked, Check, Download, ShieldCheck, CircleDot, Eye, EyeOff, GitMerge, Lock, GitPullRequest, LayoutDashboard, LogOut, Menu, Moon, RefreshCw, Sun, Timer, Flame, MessageSquareWarning, ExternalLink, Activity as ActivityIcon, SquareTerminal, NotebookPen,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
@@ -29,6 +29,8 @@ import { PrivacyPage } from "@/components/dash/privacy"
 import { useHidden } from "@/lib/hidden"
 import { PrExplorer } from "@/components/dash/prs"
 import { GitCommands } from "@/components/dash/gitcmds"
+import { NotesTab } from "@/components/dash/notes"
+import { useDueCount } from "@/lib/notes"
 
 /* ---------- theme ---------- */
 function useTheme() {
@@ -53,7 +55,7 @@ function loginError(e: unknown) {
 
 /* ---------- navigation ---------- */
 interface NavItem { id: string; label: string; icon: React.ElementType; count?: number | null }
-const TAB_IDS = ["overview", "feedback", "prs", "issues", "inbox", "repos", "activity", "git", "conflicts", "privacy"]
+const TAB_IDS = ["overview", "feedback", "prs", "issues", "inbox", "repos", "activity", "notes", "git", "conflicts", "privacy"]
 
 /* ---------- routing (hash based, real browser history) ---------- */
 // #prs, #inbox … plus #feedback/<owner>/<repo>/<number> and #conflicts/<owner>/<repo>/<number> for one PR
@@ -89,7 +91,7 @@ function useRoute() {
   return [route, navigate] as const
 }
 
-function buildNav(data: Dashboard | null): NavItem[] {
+function buildNav(data: Dashboard | null, dueCount = 0): NavItem[] {
   const n = <T,>(s: Section<T> | undefined, fn: (d: T) => number) => (s && s.ok ? fn(s.data) : null)
   return [
     { id: "overview", label: "Overview", icon: LayoutDashboard },
@@ -99,6 +101,7 @@ function buildNav(data: Dashboard | null): NavItem[] {
     { id: "inbox", label: "Inbox", icon: Bell, count: n(data?.notifications, (d) => d.length) },
     { id: "repos", label: "Repositories", icon: BookMarked },
     { id: "activity", label: "Activity", icon: ActivityIcon },
+    { id: "notes", label: "Notes & to-do", icon: NotebookPen, count: dueCount },
     { id: "git", label: "Git commands", icon: SquareTerminal },
   ]
 }
@@ -108,6 +111,7 @@ export default function App() {
   const tab = route.tab
   const setTab = (t: string) => navigate({ tab: t, pr: null })
   const [token, setToken] = useState<string | null>(loadToken)
+  const dueCount = useDueCount()
   const [data, setData] = useState<Dashboard | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -180,14 +184,14 @@ export default function App() {
           onRefresh={() => load(token)}
           auto={auto}
           onAuto={setAuto}
-          nav={buildNav(data)}
+          nav={buildNav(data, dueCount)}
           tab={tab}
           onTab={setTab}
           onSignOut={() => { clearToken(); setToken(null); setData(null); setError(null) }}
         />
         <main className="mx-auto max-w-7xl px-3 pb-16 sm:px-6">
           {error && data && <div className="mb-4"><SectionError error={new Error(error)} hint={error} /></div>}
-          {data ? <Body data={data} token={token} setData={setData} tab={tab} setTab={setTab} fbPr={route.pr} navigate={navigate} nav={buildNav(data)} /> : <LoadingSkeleton />}
+          {data ? <Body data={data} token={token} setData={setData} tab={tab} setTab={setTab} fbPr={route.pr} navigate={navigate} nav={buildNav(data, dueCount)} /> : <LoadingSkeleton />}
         </main>
         <footer className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-2 gap-y-1 px-3 pb-8 text-xs text-muted-foreground sm:px-6">
           <ShieldCheck className="size-3.5" />
@@ -440,6 +444,7 @@ function Body({ data, token, setData, tab, setTab, fbPr, navigate, nav }: {
   const repos = data.repos.ok ? data.repos.data : []
   const myPrs = data.myPrs.ok ? data.myPrs.data.items : []
   const unresolvedN = myPrs.reduce((a, p) => a + p.unresolvedThreads, 0)
+  const dueN = nav.find((n) => n.id === "notes")?.count ?? 0
 
   const hidden = useHidden()
   // Pull requests tab filters live here so they survive switching tabs
@@ -496,6 +501,7 @@ function Body({ data, token, setData, tab, setTab, fbPr, navigate, nav }: {
           <TabsTrigger value="inbox"><Bell />Inbox {!!notifN && <Badge className="ml-1 h-4 px-1.5 text-[10px]">{notifN}</Badge>}</TabsTrigger>
           <TabsTrigger value="repos"><BookMarked />Repositories</TabsTrigger>
           <TabsTrigger value="activity"><ActivityIcon />Activity</TabsTrigger>
+          <TabsTrigger value="notes"><NotebookPen />Notes &amp; to-do {!!dueN && <Badge className="ml-1 h-4 px-1.5 text-[10px]">{dueN}</Badge>}</TabsTrigger>
           <TabsTrigger value="git"><SquareTerminal />Git commands</TabsTrigger>
         </TabsList>
       </div>
@@ -672,6 +678,11 @@ function Body({ data, token, setData, tab, setTab, fbPr, navigate, nav }: {
           <CardHeader><CardTitle>Recent activity</CardTitle><CardDescription>Your latest public events</CardDescription></CardHeader>
           <CardContent>{data.events.ok ? <EventList events={data.events.data} /> : <SectionError error={data.events.error} />}</CardContent>
         </Card>
+      </TabsContent>
+
+      {/* ---------- NOTES & TO-DO ---------- */}
+      <TabsContent value="notes">
+        <NotesTab />
       </TabsContent>
 
       {/* ---------- GIT COMMANDS ---------- */}

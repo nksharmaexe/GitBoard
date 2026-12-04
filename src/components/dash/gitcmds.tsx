@@ -193,7 +193,7 @@ export function GitCommands() {
   return (
     <div className="space-y-5">
       <div className="space-y-1">
-        <h2 className="text-lg font-semibold">Git commands</h2>
+        <h2 className="hidden text-lg font-semibold md:block">Git commands</h2>
         <p className="text-sm text-muted-foreground">
           Search by what you want to do, like <button type="button" className="underline underline-offset-2 hover:text-foreground" onClick={() => setQ("undo")}>undo</button>,{" "}
           <button type="button" className="underline underline-offset-2 hover:text-foreground" onClick={() => setQ("copy commit")}>copy commit</button> or{" "}
