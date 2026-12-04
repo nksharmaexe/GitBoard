@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react"
 import {
-  Bell, BookMarked, Check, Download, ShieldCheck, CircleDot, Eye, EyeOff, GitMerge, Lock, GitPullRequest, LayoutDashboard, LogOut, Menu, Moon, RefreshCw, Sun, Timer, Flame, MessageSquareWarning, ExternalLink, Activity as ActivityIcon,
+  Bell, BookMarked, Check, Download, ShieldCheck, CircleDot, Eye, EyeOff, GitMerge, Lock, GitPullRequest, LayoutDashboard, LogOut, Menu, Moon, RefreshCw, Sun, Timer, Flame, MessageSquareWarning, ExternalLink, Activity as ActivityIcon, SquareTerminal,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
@@ -28,6 +28,7 @@ import { Logo } from "@/components/logo"
 import { PrivacyPage } from "@/components/dash/privacy"
 import { useHidden } from "@/lib/hidden"
 import { PrExplorer } from "@/components/dash/prs"
+import { GitCommands } from "@/components/dash/gitcmds"
 
 /* ---------- theme ---------- */
 function useTheme() {
@@ -52,7 +53,7 @@ function loginError(e: unknown) {
 
 /* ---------- navigation ---------- */
 interface NavItem { id: string; label: string; icon: React.ElementType; count?: number | null }
-const TAB_IDS = ["overview", "feedback", "prs", "issues", "inbox", "repos", "activity", "conflicts", "privacy"]
+const TAB_IDS = ["overview", "feedback", "prs", "issues", "inbox", "repos", "activity", "git", "conflicts", "privacy"]
 
 /* ---------- routing (hash based, real browser history) ---------- */
 // #prs, #inbox … plus #feedback/<owner>/<repo>/<number> and #conflicts/<owner>/<repo>/<number> for one PR
@@ -98,6 +99,7 @@ function buildNav(data: Dashboard | null): NavItem[] {
     { id: "inbox", label: "Inbox", icon: Bell, count: n(data?.notifications, (d) => d.length) },
     { id: "repos", label: "Repositories", icon: BookMarked },
     { id: "activity", label: "Activity", icon: ActivityIcon },
+    { id: "git", label: "Git commands", icon: SquareTerminal },
   ]
 }
 
@@ -494,6 +496,7 @@ function Body({ data, token, setData, tab, setTab, fbPr, navigate, nav }: {
           <TabsTrigger value="inbox"><Bell />Inbox {!!notifN && <Badge className="ml-1 h-4 px-1.5 text-[10px]">{notifN}</Badge>}</TabsTrigger>
           <TabsTrigger value="repos"><BookMarked />Repositories</TabsTrigger>
           <TabsTrigger value="activity"><ActivityIcon />Activity</TabsTrigger>
+          <TabsTrigger value="git"><SquareTerminal />Git commands</TabsTrigger>
         </TabsList>
       </div>
 
@@ -669,6 +672,11 @@ function Body({ data, token, setData, tab, setTab, fbPr, navigate, nav }: {
           <CardHeader><CardTitle>Recent activity</CardTitle><CardDescription>Your latest public events</CardDescription></CardHeader>
           <CardContent>{data.events.ok ? <EventList events={data.events.data} /> : <SectionError error={data.events.error} />}</CardContent>
         </Card>
+      </TabsContent>
+
+      {/* ---------- GIT COMMANDS ---------- */}
+      <TabsContent value="git">
+        <GitCommands />
       </TabsContent>
     </Tabs>
   )

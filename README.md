@@ -30,6 +30,7 @@ Built with React, TypeScript, Vite, Tailwind CSS v4 and shadcn/ui.
   - Filter by repository, review state, CI checks and drafts, search titles, and sort. Open / Merged / Closed counts update with your filters.
   - "Load more" pages through up to 1,000 results, and **Open this search on GitHub** opens the same search there. Press `/` to jump to the search box.
 - **Issues / Inbox / Repositories / Activity:** CI and review badges, a notification inbox with mark-as-read, a sortable repo table, and an activity timeline.
+- **Git commands:** a cheat sheet of about 50 everyday commands (branches, cherry-pick, rebase, undo, stash, history…). Search by what you want to do ("undo last commit", "copy commit"), copy a command in one click, and see a warning on the risky ones.
 - **Works on phones:** a mobile menu and layouts that fit small screens.
 - **Real URLs:** every tab and PR has its own address (e.g. `#feedback/owner/repo/123`), so Back/Forward and bookmarks work.
 - **Installable** as an app with its own window, and opens offline.
